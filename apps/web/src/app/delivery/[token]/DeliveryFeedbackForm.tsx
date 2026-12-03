@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 type DeliveryItem = {
   id: string
@@ -48,8 +48,23 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
   const [body, setBody] = useState('')
   const [videoCurrentMs, setVideoCurrentMs] = useState(0)
   const [timecodeMs, setTimecodeMs] = useState<number | null>(null)
+  const [jumpTarget, setJumpTarget] = useState<{ itemId: string; timecodeMs: number } | null>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+
+  function jumpToComment(comment: DeliveryCommentForDisplay) {
+    if (!comment.itemId || comment.timecodeMs == null) return
+    setItemId(comment.itemId)
+    setTimecodeMs(comment.timecodeMs)
+    setJumpTarget({ itemId: comment.itemId, timecodeMs: comment.timecodeMs })
+    if (comment.itemId === itemId && videoRef.current?.readyState) {
+      videoRef.current.currentTime = comment.timecodeMs / 1000
+      videoRef.current.focus()
+      setVideoCurrentMs(comment.timecodeMs)
+      setJumpTarget(null)
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -112,6 +127,7 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
               setItemId(e.target.value)
               setVideoCurrentMs(0)
               setTimecodeMs(null)
+              setJumpTarget(null)
             }}
             className="rounded-md border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:ring-1 focus:ring-white/30"
           >
@@ -136,10 +152,18 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
             <div className="space-y-2 rounded-md border border-white/10 bg-black/25 p-3">
               <video
                 key={selectedVideo.id}
+                ref={videoRef}
                 src={selectedVideo.url}
                 controls
                 preload="metadata"
                 onTimeUpdate={(event) => setVideoCurrentMs(Math.round(event.currentTarget.currentTime * 1000))}
+                onLoadedMetadata={(event) => {
+                  if (jumpTarget?.itemId === selectedVideo.id) {
+                    event.currentTarget.currentTime = jumpTarget.timecodeMs / 1000
+                    setVideoCurrentMs(jumpTarget.timecodeMs)
+                    setJumpTarget(null)
+                  }
+                }}
                 className="max-h-[360px] w-full rounded bg-black"
               />
               <div className="flex flex-wrap items-center gap-2 text-xs text-white/55">
@@ -183,7 +207,9 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
                 <p className="mt-1 text-xs text-white/35">关联：{c.item.title}</p>
               )}
               {c.timecodeMs !== null && c.timecodeMs !== undefined ? (
-                <p className="mt-1 text-xs text-cyan-200/75">时间码：{formatTimecode(c.timecodeMs)}</p>
+                <button type="button" onClick={() => jumpToComment(c)} className="mt-1 text-left text-xs text-cyan-200/75 underline underline-offset-2">
+                  跳转到 {formatTimecode(c.timecodeMs)}
+                </button>
               ) : null}
               <p className="mt-1 text-xs text-white/35">{new Date(c.createdAt).toLocaleString('zh-CN')}</p>
             </div>
