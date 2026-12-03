@@ -12,7 +12,7 @@ export function createDeliveryToken() {
 export async function requireProjectWriteAccess(projectId: string, userId: string) {
   const project = await db.project.findUnique({
     where: { id: projectId },
-    select: { id: true, ownerId: true, title: true, description: true, thumbnailUrl: true },
+    select: { id: true, ownerId: true, title: true, description: true, thumbnailUrl: true, productionBrief: true },
   })
   if (!project) return null
   const access = await getProjectAccess(userId, projectId)
@@ -132,7 +132,21 @@ export async function getPublicDelivery(token: string) {
       project: { select: { id: true, title: true, description: true, thumbnailUrl: true } },
       items: {
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-        include: { asset: true },
+        include: {
+          asset: {
+            select: {
+              id: true,
+              name: true,
+              title: true,
+              type: true,
+              url: true,
+              dataUrl: true,
+              source: true,
+              provider: true,
+              metadataJson: true,
+            },
+          },
+        },
       },
       comments: {
         orderBy: { createdAt: 'desc' },
@@ -143,7 +157,51 @@ export async function getPublicDelivery(token: string) {
   if (!share) return null
   if (share.status !== 'active') return 'DISABLED' as const
   if (share.expiresAt && share.expiresAt < new Date()) return 'EXPIRED' as const
-  return share
+  return {
+    ...share,
+    items: share.items.map((item) => {
+      const asset = item.asset
+      if (!asset) return { ...item, asset: null }
+      const metadata = asset.metadataJson && typeof asset.metadataJson === 'object' && !Array.isArray(asset.metadataJson)
+        ? asset.metadataJson as Record<string, unknown>
+        : {}
+      const rawRights = metadata.rightsRecord && typeof metadata.rightsRecord === 'object' && !Array.isArray(metadata.rightsRecord)
+        ? metadata.rightsRecord as Record<string, unknown>
+        : null
+      const proofUrl = typeof rawRights?.proofUrl === 'string' ? rawRights.proofUrl : ''
+      let safeProofUrl = ''
+      try {
+        if (['http:', 'https:'].includes(new URL(proofUrl).protocol)) safeProofUrl = proofUrl
+      } catch { /* invalid legacy proof URLs are omitted */ }
+      const sourceAssetIds = Array.isArray(metadata.sourceAssetIds)
+        ? metadata.sourceAssetIds.filter((value): value is string => typeof value === 'string')
+        : []
+      return {
+        ...item,
+        asset: {
+          id: asset.id,
+          name: asset.name,
+          title: asset.title,
+          type: asset.type,
+          url: asset.url,
+          dataUrl: asset.dataUrl,
+          rightsSummary: rawRights ? {
+            status: typeof rawRights.status === 'string' ? rawRights.status : 'unknown',
+            verification: 'user-declared',
+            scope: typeof rawRights.scope === 'string' ? rawRights.scope : '',
+            territory: typeof rawRights.territory === 'string' ? rawRights.territory : '',
+            expiresAt: typeof rawRights.expiresAt === 'string' ? rawRights.expiresAt : null,
+            proofUrl: safeProofUrl,
+          } : null,
+          provenanceSummary: {
+            source: asset.source,
+            provider: asset.provider,
+            parentAssetCount: sourceAssetIds.length,
+          },
+        },
+      }
+    }),
+  }
 }
 
 export function serializeDeliveryShare<T extends {

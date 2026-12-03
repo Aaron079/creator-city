@@ -88,6 +88,7 @@ export default async function ProjectDeliveryPage({ params }: Props) {
         <ProjectDeliveryClient
           projectId={projectId}
           projectTitle={project.title}
+          productionBrief={project.productionBrief}
           initialShare={delivery.share ? asClientJson(serializeDeliveryShare(delivery.share)) as unknown as DeliveryShareForClient : null}
           initialShares={asClientJson(delivery.shares.map(serializeDeliveryShare)) as unknown as DeliveryShareForClient[]}
           assets={asClientJson(delivery.assets) as unknown as DeliveryAssetForClient[]}

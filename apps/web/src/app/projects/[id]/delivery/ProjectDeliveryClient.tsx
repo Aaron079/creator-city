@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { AssetRightsEditor } from './AssetRightsEditor'
+import { ProductionBriefEditor, type ProductionBrief } from './ProductionBriefEditor'
 
 export type DeliveryAssetForClient = {
   id: string
@@ -40,6 +42,7 @@ export type DeliveryItemForClient = {
   url?: string | null
   contentText?: string | null
   createdAt?: string
+  asset?: { id: string; metadataJson?: unknown; source?: string; provider?: string } | null
 }
 
 export type DeliveryCommentForClient = {
@@ -69,6 +72,7 @@ export type DeliveryShareForClient = {
 type Props = {
   projectId: string
   projectTitle: string
+  productionBrief: unknown
   initialShare: DeliveryShareForClient | null
   initialShares: DeliveryShareForClient[]
   assets: DeliveryAssetForClient[]
@@ -122,7 +126,7 @@ async function readJson<T>(response: Response): Promise<T> {
   }
 }
 
-export function ProjectDeliveryClient({ projectId, projectTitle, initialShare, initialShares, assets, canvasNodes }: Props) {
+export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief, initialShare, initialShares, assets, canvasNodes }: Props) {
   const router = useRouter()
   const [share, setShare] = useState(initialShare)
   const [shares, setShares] = useState(initialShares.length ? initialShares : initialShare ? [initialShare] : [])
@@ -332,6 +336,8 @@ export function ProjectDeliveryClient({ projectId, projectTitle, initialShare, i
 
   return (
     <div className="space-y-6">
+      <ProductionBriefEditor projectId={projectId} initialBrief={productionBrief as Partial<ProductionBrief> | null} />
+
       <section className="rounded-lg border border-white/10 bg-white/[0.03] p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -486,7 +492,14 @@ export function ProjectDeliveryClient({ projectId, projectTitle, initialShare, i
                 <div key={item.id} className="rounded-md border border-white/10 bg-black/20 p-3">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-white">{item.title ?? '未命名交付项'}</div>
-                    <div className="mt-1 text-xs text-white/40">{item.type}</div>
+                    <div className="mt-1 text-xs text-white/40">
+                      {item.type}
+                      {item.asset?.source ? ` · 来源：${item.asset.source}` : ''}
+                      {item.asset?.provider ? ` · Provider：${item.asset.provider}` : ''}
+                    </div>
+                    {item.asset?.id ? (
+                      <AssetRightsEditor projectId={projectId} assetId={item.asset.id} metadataJson={item.asset.metadataJson} />
+                    ) : null}
                   </div>
                 </div>
               ))}

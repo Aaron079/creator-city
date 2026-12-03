@@ -16,6 +16,7 @@ type CommentBody = {
   authorEmail?: string
   body?: string
   status?: 'comment' | 'approved' | 'change_requested'
+  timecodeMs?: number | null
 }
 
 const STATUSES = new Set(['comment', 'approved', 'change_requested'])
@@ -39,6 +40,14 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     const status = body.status && STATUSES.has(body.status) ? body.status : 'comment'
     const item = body.itemId ? share.items.find((deliveryItem) => deliveryItem.id === body.itemId) ?? null : null
+    if (body.itemId && !item) return jsonError('VALIDATION_FAILED', '目标交付项不存在。', 400)
+    const timecodeMs = body.timecodeMs ?? null
+    if (timecodeMs !== null && (!Number.isInteger(timecodeMs) || timecodeMs < 0 || timecodeMs > 24 * 60 * 60 * 1000)) {
+      return jsonError('VALIDATION_FAILED', '时间码必须在 0 到 24 小时之间。', 400)
+    }
+    if (timecodeMs !== null && item?.type !== 'video') {
+      return jsonError('VALIDATION_FAILED', '时间码批注必须关联交付中的视频。', 400)
+    }
     const itemId = item?.id ?? null
 
     const comment = await db.deliveryComment.create({
@@ -49,6 +58,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         authorEmail: body.authorEmail?.trim() || null,
         body: text,
         status,
+        timecodeMs,
       },
     })
 

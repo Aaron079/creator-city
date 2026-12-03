@@ -17,6 +17,13 @@ function typeLabel(type: string) {
   return '文本'
 }
 
+function rightsStatusLabel(status: string) {
+  if (status === 'declared') return '已声明授权'
+  if (status === 'restricted') return '受限'
+  if (status === 'expired') return '已过期'
+  return '尚未确认'
+}
+
 function getItemUrl(item: {
   url: string | null
   asset?: { url: string | null; dataUrl: string | null } | null
@@ -99,8 +106,8 @@ export default async function PublicDeliveryPage({ params }: Props) {
                     </div>
                   ) : item.type === 'video' ? (
                     <div className="p-5">
-                      <div className="rounded-md border border-white/10 bg-black/30 p-4 text-sm text-white/60">视频交付占位</div>
-                      {itemUrl ? <a href={itemUrl} className="mt-3 inline-flex text-sm font-semibold text-cyan-200 underline" target="_blank" rel="noreferrer">打开视频链接</a> : null}
+                      <div className="rounded-md border border-white/10 bg-black/30 p-4 text-sm text-white/60">请在右侧选择此视频，使用审片播放器添加时间码批注。</div>
+                      {itemUrl ? <a href={itemUrl} className="mt-3 inline-flex text-sm font-semibold text-cyan-200 underline" target="_blank" rel="noreferrer">单独打开视频</a> : null}
                     </div>
                   ) : item.type === 'audio' ? (
                     <div className="p-5">
@@ -112,6 +119,21 @@ export default async function PublicDeliveryPage({ params }: Props) {
                   ) : (
                     <div className="p-5 text-sm text-white/45">暂无可预览内容。</div>
                   )}
+                  {item.asset?.provenanceSummary ? (
+                    <div className="border-t border-white/10 px-4 py-3 text-xs text-white/55">
+                      {item.asset.rightsSummary ? (
+                        <>
+                          <span>授权状态：{rightsStatusLabel(item.asset.rightsSummary.status)}</span>
+                          <span className="ml-2">用户声明，未独立核验</span>
+                          {item.asset.rightsSummary.scope ? <span className="ml-2">用途：{item.asset.rightsSummary.scope}</span> : null}
+                          {item.asset.rightsSummary.territory ? <span className="ml-2">地区：{item.asset.rightsSummary.territory}</span> : null}
+                          {item.asset.rightsSummary.expiresAt ? <span className="ml-2">到期：{item.asset.rightsSummary.expiresAt}</span> : null}
+                          {item.asset.rightsSummary.proofUrl ? <a className="ml-2 text-cyan-200 underline" href={item.asset.rightsSummary.proofUrl} target="_blank" rel="noreferrer">授权凭证</a> : null}
+                        </>
+                      ) : <span>授权状态：尚未记录</span>}
+                      <div className="mt-1">来源：{item.asset.provenanceSummary?.source || '未记录'}{item.asset.provenanceSummary?.provider ? ` · ${item.asset.provenanceSummary.provider}` : ''} · 上游素材 {item.asset.provenanceSummary?.parentAssetCount ?? 0} 项</div>
+                    </div>
+                  ) : null}
                 </article>
               )
             })
@@ -124,13 +146,14 @@ export default async function PublicDeliveryPage({ params }: Props) {
           <div className="mt-4">
             <DeliveryFeedbackForm
             token={params.token}
-            items={share.items.map((item) => ({ id: item.id, title: item.title }))}
+            items={share.items.map((item) => ({ id: item.id, title: item.title, type: item.type, url: getItemUrl(item) || null }))}
             initialComments={share.comments.map((c): DeliveryCommentForDisplay => ({
               id: c.id,
               itemId: c.itemId ?? null,
               authorName: c.authorName ?? null,
               authorEmail: c.authorEmail ?? null,
               body: c.body,
+              timecodeMs: c.timecodeMs,
               status: c.status,
               createdAt: c.createdAt.toISOString(),
               item: c.item ?? null,

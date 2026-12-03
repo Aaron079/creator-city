@@ -5,6 +5,8 @@ import { useState } from 'react'
 type DeliveryItem = {
   id: string
   title?: string | null
+  type?: string
+  url?: string | null
 }
 
 export type DeliveryCommentForDisplay = {
@@ -15,6 +17,7 @@ export type DeliveryCommentForDisplay = {
   body: string
   status: string
   createdAt: string
+  timecodeMs?: number | null
   item?: { id: string; title: string | null } | null
 }
 
@@ -43,6 +46,8 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
   const [authorName, setAuthorName] = useState('')
   const [authorEmail, setAuthorEmail] = useState('')
   const [body, setBody] = useState('')
+  const [videoCurrentMs, setVideoCurrentMs] = useState(0)
+  const [timecodeMs, setTimecodeMs] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -60,6 +65,7 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
         authorName,
         authorEmail,
         body,
+        timecodeMs: items.find((item) => item.id === itemId)?.type === 'video' ? timecodeMs : null,
       }),
     })
     const raw = await res.text()
@@ -78,6 +84,7 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
     setBody('')
     setItemId('')
     setStatus('comment')
+    setTimecodeMs(null)
     setMessage({ ok: true, text: '评论已保存' })
   }
 
@@ -101,7 +108,11 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
         <div className="grid gap-3 sm:grid-cols-2">
           <select
             value={itemId}
-            onChange={(e) => setItemId(e.target.value)}
+            onChange={(e) => {
+              setItemId(e.target.value)
+              setVideoCurrentMs(0)
+              setTimecodeMs(null)
+            }}
             className="rounded-md border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:ring-1 focus:ring-white/30"
           >
             <option value="">整体交付</option>
@@ -119,6 +130,26 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
             <option value="change_requested">要求修改</option>
           </select>
         </div>
+        {items.some((item) => item.id === itemId && item.type === 'video') ? (() => {
+          const selectedVideo = items.find((item) => item.id === itemId)
+          return selectedVideo?.url ? (
+            <div className="space-y-2 rounded-md border border-white/10 bg-black/25 p-3">
+              <video
+                key={selectedVideo.id}
+                src={selectedVideo.url}
+                controls
+                preload="metadata"
+                onTimeUpdate={(event) => setVideoCurrentMs(Math.round(event.currentTarget.currentTime * 1000))}
+                className="max-h-[360px] w-full rounded bg-black"
+              />
+              <div className="flex flex-wrap items-center gap-2 text-xs text-white/55">
+                <span>播放位置：{(videoCurrentMs / 1000).toFixed(3)} 秒</span>
+                <button type="button" onClick={() => setTimecodeMs(videoCurrentMs)} className="rounded border border-white/10 px-2 py-1 text-white/75">将当前时间用于批注</button>
+                {timecodeMs !== null ? <span>批注位置：{(timecodeMs / 1000).toFixed(3)} 秒</span> : <span>尚未绑定时间码</span>}
+              </div>
+            </div>
+          ) : <p className="text-xs text-amber-200/75">该视频没有可播放地址，无法添加时间码。</p>
+        })() : null}
         <textarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
@@ -151,6 +182,9 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
               {c.item?.title && (
                 <p className="mt-1 text-xs text-white/35">关联：{c.item.title}</p>
               )}
+              {c.timecodeMs !== null && c.timecodeMs !== undefined ? (
+                <p className="mt-1 text-xs text-cyan-200/75">时间码：{formatTimecode(c.timecodeMs)}</p>
+              ) : null}
               <p className="mt-1 text-xs text-white/35">{new Date(c.createdAt).toLocaleString('zh-CN')}</p>
             </div>
           ))}
@@ -162,4 +196,12 @@ export function DeliveryFeedbackForm({ token, items, initialComments = [] }: Pro
       )}
     </div>
   )
+}
+
+function formatTimecode(milliseconds: number) {
+  const hours = Math.floor(milliseconds / 3600000)
+  const minutes = Math.floor((milliseconds % 3600000) / 60000)
+  const seconds = Math.floor((milliseconds % 60000) / 1000)
+  const millis = milliseconds % 1000
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(millis).padStart(3, '0')}`
 }

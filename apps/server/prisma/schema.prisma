@@ -498,6 +498,7 @@ model Project {
   rating      Float             @default(0)
   ratingCount Int               @default(0)
   thumbnailUrl String?
+  productionBrief Json?
   publishedAt DateTime?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
@@ -727,6 +728,7 @@ model DeliveryComment {
   authorEmail String?
   body        String   @db.Text
   status      String   @default("comment")
+  timecodeMs  Int?
   createdAt   DateTime @default(now())
 
   share DeliveryShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
