@@ -4,6 +4,10 @@ import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { AssetRightsEditor } from './AssetRightsEditor'
 import { ProductionBriefEditor, type ProductionBrief } from './ProductionBriefEditor'
+import { DeliveryVersionTimeline } from '@/components/delivery/DeliveryVersionTimeline'
+import { DeliveryVersionPlayer } from '@/components/delivery/DeliveryVersionPlayer'
+import { DeliveryVersionChanges } from '@/components/delivery/DeliveryVersionChanges'
+import { compareDeliveryVersions, normalizeDeliveryVersionSnapshot, summarizeDeliveryComments } from '@/lib/delivery/version-diff'
 
 export type DeliveryAssetForClient = {
   id: string
@@ -61,6 +65,9 @@ export type DeliveryShareForClient = {
   token: string
   title: string
   status: string
+  revisionNo?: number | null
+  snapshotJson?: unknown
+  metadataJson?: unknown
   recipientName?: string | null
   recipientEmail?: string | null
   message?: string | null
@@ -94,6 +101,11 @@ function statusLabel(status: string) {
   if (status === 'approved') return '已通过'
   if (status === 'change_requested') return '要求修改'
   return '评论'
+}
+
+function isLegacySubmittedShare(share: DeliveryShareForClient) {
+  if (!share.metadataJson || typeof share.metadataJson !== 'object' || Array.isArray(share.metadataJson)) return false
+  return typeof (share.metadataJson as Record<string, unknown>).submittedAt === 'string'
 }
 
 function nodeTypeLabel(kind: string) {
@@ -152,6 +164,53 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
   const selectedCanvasNodeSet = useMemo(() => new Set(selectedCanvasNodeIds), [selectedCanvasNodeIds])
   const includedAssetIds = useMemo(() => new Set(share?.items?.map((item) => item.assetId).filter(Boolean)), [share?.items])
   const includedCanvasNodeIds = useMemo(() => new Set(share?.items?.map((item) => item.canvasNodeId).filter(Boolean)), [share?.items])
+  const revisions = useMemo(
+    () => shares
+      .filter((item) => item.revisionNo !== null && item.revisionNo !== undefined)
+      .sort((a, b) => (a.revisionNo ?? 0) - (b.revisionNo ?? 0))
+      .map((item) => ({ ...item, revisionNo: item.revisionNo ?? null })),
+    [shares],
+  )
+  const [beforeRevisionId, setBeforeRevisionId] = useState<string | null>(null)
+  const [afterRevisionId, setAfterRevisionId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (revisions.length === 0) {
+      setBeforeRevisionId(null)
+      setAfterRevisionId(null)
+      return
+    }
+    const latest = revisions[revisions.length - 1]
+    if (!latest) return
+    const previous = revisions.length > 1 ? revisions[revisions.length - 2] : null
+    setAfterRevisionId((current) => revisions.some((revision) => revision.id === current) ? current : latest.id)
+    setBeforeRevisionId((current) => revisions.some((revision) => revision.id === current && revision.id !== latest.id) ? current : previous?.id ?? null)
+  }, [revisions])
+
+  const beforeRevision = revisions.find((revision) => revision.id === beforeRevisionId) ?? null
+  const afterRevision = revisions.find((revision) => revision.id === afterRevisionId) ?? revisions[revisions.length - 1] ?? null
+  const comparison = useMemo(() => {
+    const beforeSnapshot = normalizeDeliveryVersionSnapshot(beforeRevision?.snapshotJson)
+    const afterSnapshot = normalizeDeliveryVersionSnapshot(afterRevision?.snapshotJson)
+    if (!beforeSnapshot || !afterSnapshot) return null
+    return compareDeliveryVersions(
+      beforeSnapshot,
+      afterSnapshot,
+      summarizeDeliveryComments(beforeRevision?.comments ?? []),
+      summarizeDeliveryComments(afterRevision?.comments ?? []),
+    )
+  }, [afterRevision, beforeRevision])
+
+  function selectAfterRevision(revisionId: string) {
+    setAfterRevisionId(revisionId)
+    const selected = revisions.find((revision) => revision.id === revisionId)
+    const olderRevisions = selected ? revisions.filter((revision) => (revision.revisionNo ?? 0) < (selected.revisionNo ?? 0)) : []
+    const previous = olderRevisions[olderRevisions.length - 1] ?? null
+    const currentBefore = revisions.find((revision) => revision.id === beforeRevisionId)
+    if (!currentBefore || (currentBefore.revisionNo ?? 0) >= (selected?.revisionNo ?? 0)) {
+      setBeforeRevisionId(previous?.id ?? null)
+    }
+  }
 
   useEffect(() => {
     setShare(initialShare)
@@ -265,8 +324,9 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
       setMessage({ ok: false, text: `${data.errorCode ? `[${data.errorCode}] ` : ''}${data.message ?? '生成客户链接失败'}` })
       return
     }
-    setShare(data.share)
     setShares((current) => [data.share!, ...current.filter((item) => item.id !== data.share!.id)])
+    setAfterRevisionId(data.share.id)
+    setBeforeRevisionId(revisions[revisions.length - 1]?.id ?? null)
     const publicUrl = getFullDeliveryUrl(data.share.token)
     const messageText = `您好，这是本次项目交付链接：\n${publicUrl}\n您可以查看作品并提交修改意见。`
     setSubmitResult({ publicUrl, messageText })
@@ -337,6 +397,26 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
   return (
     <div className="space-y-6">
       <ProductionBriefEditor projectId={projectId} initialBrief={productionBrief as Partial<ProductionBrief> | null} />
+
+      <section className="space-y-4">
+        <DeliveryVersionTimeline
+          revisions={revisions}
+          beforeId={beforeRevision?.id ?? null}
+          afterId={afterRevision?.id ?? null}
+          onBeforeChange={setBeforeRevisionId}
+          onAfterChange={selectAfterRevision}
+        />
+        {afterRevision ? (
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.18fr)_minmax(340px,0.82fr)]">
+            <DeliveryVersionPlayer before={beforeRevision} after={afterRevision} />
+            <DeliveryVersionChanges
+              beforeLabel={beforeRevision ? `V${beforeRevision.revisionNo}` : '暂无上一版'}
+              afterLabel={`V${afterRevision.revisionNo}`}
+              comparison={comparison}
+            />
+          </div>
+        ) : null}
+      </section>
 
       <section className="rounded-lg border border-white/10 bg-white/[0.03] p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -602,7 +682,10 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
                 <div key={deliveryShare.id} className="rounded-md border border-white/10 bg-black/20 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white">{deliveryShare.title}</div>
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
+                        <span>{deliveryShare.title}</span>
+                        {deliveryShare.revisionNo ? <span className="rounded-full border border-cyan-100/15 bg-cyan-100/[0.05] px-2 py-0.5 text-[10px] font-medium text-cyan-50/70">V{deliveryShare.revisionNo} 正式版次</span> : <span className="rounded-full border border-white/[0.08] px-2 py-0.5 text-[10px] font-medium text-white/40">{isLegacySubmittedShare(deliveryShare) ? '历史链接 · 未编号' : '草稿链接'}</span>}
+                      </div>
                       <div className="mt-1 text-xs text-white/40">
                         {deliveryShare.recipientName || '未填写客户'}
                         {deliveryShare.recipientEmail ? ` · ${deliveryShare.recipientEmail}` : ''}

@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { normalizeAssetType } from '@/lib/assets/normalize'
 import { getProjectAccess } from '@/lib/projects/ensure-active-project'
 import { serializeAsset } from '@/lib/projects/canvas-mappers'
+import { normalizeDeliveryVersionSnapshot } from '@/lib/delivery/version-diff'
 
 export function createDeliveryToken() {
   return randomBytes(32).toString('base64url')
@@ -118,7 +119,7 @@ export async function loadProjectDelivery(projectId: string) {
   ])
 
   return {
-    share: shares[0] ?? null,
+    share: shares.find((share) => share.revisionNo === null) ?? null,
     shares,
     assets: assets.map(serializeDeliveryAsset),
     canvasNodes: canvasNodes.map(serializeDeliveryCanvasNode),
@@ -157,6 +158,49 @@ export async function getPublicDelivery(token: string) {
   if (!share) return null
   if (share.status !== 'active') return 'DISABLED' as const
   if (share.expiresAt && share.expiresAt < new Date()) return 'EXPIRED' as const
+  const snapshot = normalizeDeliveryVersionSnapshot(share.snapshotJson)
+  if (snapshot) {
+    const items = snapshot.items.map((item) => ({
+      id: item.deliveryItemId,
+      shareId: share.id,
+      assetId: item.assetId,
+      canvasNodeId: item.canvasNodeId,
+      type: item.type,
+      title: item.title,
+      url: item.url,
+      contentText: item.contentText,
+      sortOrder: item.sortOrder,
+      createdAt: share.createdAt,
+      asset: item.assetId ? {
+        id: item.assetId,
+        name: item.title ?? '未命名交付项',
+        title: item.title,
+        type: item.type,
+        url: item.url,
+        dataUrl: null,
+        rightsSummary: item.rights ? {
+          status: item.rights.status ?? 'unknown',
+          verification: 'user-declared',
+          scope: item.rights.scope ?? '',
+          territory: item.rights.territory ?? '',
+          expiresAt: item.rights.expiresAt,
+          proofUrl: item.rights.proofUrl ?? '',
+        } : null,
+        provenanceSummary: {
+          source: item.source,
+          provider: item.provider,
+          parentAssetCount: item.sourceAssetIds.length,
+        },
+      } : null,
+    }))
+    return {
+      ...share,
+      items,
+    }
+  }
+  if (share.revisionNo !== null) {
+    return { ...share, items: share.items.map((item) => ({ ...item, asset: null })) }
+  }
   return {
     ...share,
     items: share.items.map((item) => {

@@ -68,7 +68,10 @@ export default async function PublicDeliveryPage({ params }: Props) {
     <main className="min-h-screen bg-slate-950 text-white">
       <section className="border-b border-white/10 bg-white/[0.03]">
         <div className="mx-auto max-w-5xl px-4 py-10">
-          <p className="text-sm text-cyan-200">Creator City Delivery</p>
+          <p className="flex flex-wrap items-center gap-2 text-sm text-cyan-100/80">
+            <span>Creator City Delivery</span>
+            {share.revisionNo ? <span className="rounded-full border border-cyan-100/15 bg-cyan-100/[0.06] px-2 py-0.5 text-[11px] text-cyan-50/75">V{share.revisionNo} · 已提交版次</span> : null}
+          </p>
           <h1 className="mt-2 text-3xl font-semibold">{share.title}</h1>
           {share.recipientName ? (
             <p className="mt-2 text-sm text-white/60">收件客户：{share.recipientName}</p>

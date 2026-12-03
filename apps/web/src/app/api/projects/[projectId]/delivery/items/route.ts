@@ -70,10 +70,10 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     const share = body.shareId
       ? await db.deliveryShare.findFirst({
-          where: { id: body.shareId, projectId: params.projectId, status: 'active' },
+          where: { id: body.shareId, projectId: params.projectId, status: 'active', revisionNo: null },
         })
       : await db.deliveryShare.findFirst({
-          where: { projectId: params.projectId, status: 'active' },
+          where: { projectId: params.projectId, status: 'active', revisionNo: null },
           orderBy: { createdAt: 'desc' },
         })
     if (!share) return jsonError('DELIVERY_SHARE_NOT_FOUND', '请先创建交付链接。', 404)

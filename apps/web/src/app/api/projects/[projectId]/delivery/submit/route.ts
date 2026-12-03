@@ -12,6 +12,7 @@ import {
   serializeDeliveryShare,
 } from '@/lib/delivery/service'
 import { projectJsonError } from '@/lib/projects/api-errors'
+import type { DeliveryVersionSnapshot } from '@/lib/delivery/version-diff'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -120,81 +121,142 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     const recipientName = body.recipientName?.trim() || null
     const recipientEmail = body.recipientEmail?.trim() || null
     const message = body.message?.trim() || null
-    const share = await db.deliveryShare.create({
-      data: {
-        projectId: params.projectId,
-        ownerId: user.id,
-        token: createDeliveryToken(),
-        title,
-        status: 'active',
-        recipientName,
-        recipientEmail,
-        message,
-        metadataJson: {
+    const submittedAt = new Date().toISOString()
+    const { shareWithRelations, items } = await db.$transaction(async (tx) => {
+      const projectRevision = await tx.project.update({
+        where: { id: params.projectId },
+        data: { deliveryRevisionCounter: { increment: 1 } },
+        select: { deliveryRevisionCounter: true },
+      })
+      const share = await tx.deliveryShare.create({
+        data: {
+          projectId: params.projectId,
+          ownerId: user.id,
+          token: createDeliveryToken(),
+          title,
+          status: 'active',
           recipientName,
           recipientEmail,
           message,
-          submittedAt: new Date().toISOString(),
-        } satisfies Prisma.InputJsonValue,
-      },
-    })
+          revisionNo: projectRevision.deliveryRevisionCounter,
+          metadataJson: {
+            recipientName,
+            recipientEmail,
+            message,
+            submittedAt,
+          } satisfies Prisma.InputJsonValue,
+        },
+      })
 
-    let sortOrder = 0
-    const items = []
-    for (const assetId of assetIds) {
-      const asset = assets.find((item) => item.id === assetId)
-      if (!asset) continue
-      const type = assetToDeliveryType(asset.type)
-      items.push(await db.deliveryItem.create({
-        data: {
-          shareId: share.id,
-          assetId: asset.id,
-          canvasNodeId: asset.nodeId ?? null,
-          type,
-          title: asset.title || asset.name,
-          url: asset.url || asset.dataUrl || null,
-          contentText: type === 'text' ? contentTextFromAsset(asset) : null,
-          sortOrder: sortOrder++,
-        },
-      }))
-    }
+      let sortOrder = 0
+      const items: Array<{
+        id: string
+        assetId: string | null
+        canvasNodeId: string | null
+        type: string
+        title: string | null
+        url: string | null
+        contentText: string | null
+        sortOrder: number
+      }> = []
+      for (const assetId of assetIds) {
+        const asset = assets.find((item) => item.id === assetId)
+        if (!asset) continue
+        const type = assetToDeliveryType(asset.type)
+        items.push(await tx.deliveryItem.create({
+          data: {
+            shareId: share.id,
+            assetId: asset.id,
+            canvasNodeId: asset.nodeId ?? null,
+            type,
+            title: asset.title || asset.name,
+            url: asset.url || asset.dataUrl || null,
+            contentText: type === 'text' ? contentTextFromAsset(asset) : null,
+            sortOrder: sortOrder++,
+          },
+          select: { id: true, assetId: true, canvasNodeId: true, type: true, title: true, url: true, contentText: true, sortOrder: true },
+        }))
+      }
 
-    for (const requestedNodeId of canvasNodeIds) {
-      const node = canvasNodes.find((item) => item.nodeId === requestedNodeId || item.id === requestedNodeId)
-      if (!node) continue
-      const type = nodeToDeliveryType(node)
-      items.push(await db.deliveryItem.create({
-        data: {
-          shareId: share.id,
-          assetId: null,
-          canvasNodeId: node.nodeId,
-          type,
-          title: node.title || node.prompt || '未命名画布节点',
-          url: nodeDeliveryUrl(node),
-          contentText: node.resultText || node.prompt || null,
-          sortOrder: sortOrder++,
-        },
-      }))
-    }
+      for (const requestedNodeId of canvasNodeIds) {
+        const node = canvasNodes.find((item) => item.nodeId === requestedNodeId || item.id === requestedNodeId)
+        if (!node) continue
+        const type = nodeToDeliveryType(node)
+        items.push(await tx.deliveryItem.create({
+          data: {
+            shareId: share.id,
+            assetId: null,
+            canvasNodeId: node.nodeId,
+            type,
+            title: node.title || node.prompt || '未命名画布节点',
+            url: nodeDeliveryUrl(node),
+            contentText: node.resultText || node.prompt || null,
+            sortOrder: sortOrder++,
+          },
+          select: { id: true, assetId: true, canvasNodeId: true, type: true, title: true, url: true, contentText: true, sortOrder: true },
+        }))
+      }
 
-    const shareWithRelations = await db.deliveryShare.findUniqueOrThrow({
-      where: { id: share.id },
-      include: {
-        items: {
-          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-          include: { asset: true },
+      const snapshot: DeliveryVersionSnapshot = {
+        schemaVersion: 1,
+        items: items.map((item) => {
+          const asset = assets.find((candidate) => candidate.id === item.assetId)
+          const metadata = asset?.metadataJson && typeof asset.metadataJson === 'object' && !Array.isArray(asset.metadataJson)
+            ? asset.metadataJson as Record<string, unknown>
+            : {}
+          const rawRights = metadata.rightsRecord && typeof metadata.rightsRecord === 'object' && !Array.isArray(metadata.rightsRecord)
+            ? metadata.rightsRecord as Record<string, unknown>
+            : null
+          const sourceAssetIds = Array.isArray(metadata.sourceAssetIds)
+            ? metadata.sourceAssetIds.filter((value): value is string => typeof value === 'string')
+            : []
+          return {
+            deliveryItemId: item.id,
+            assetId: item.assetId,
+            canvasNodeId: item.canvasNodeId,
+            type: item.type,
+            title: item.title,
+            url: item.url,
+            contentText: item.contentText,
+            sortOrder: item.sortOrder,
+            source: asset?.source ?? null,
+            provider: asset?.provider ?? null,
+            sourceAssetIds,
+            rights: rawRights ? {
+              status: typeof rawRights.status === 'string' ? rawRights.status : null,
+              scope: typeof rawRights.scope === 'string' ? rawRights.scope : null,
+              territory: typeof rawRights.territory === 'string' ? rawRights.territory : null,
+              expiresAt: typeof rawRights.expiresAt === 'string' ? rawRights.expiresAt : null,
+              proofUrl: typeof rawRights.proofUrl === 'string' ? rawRights.proofUrl : null,
+            } : null,
+          }
+        }),
+      }
+      await tx.deliveryShare.update({
+        where: { id: share.id },
+        data: { snapshotJson: snapshot satisfies Prisma.InputJsonValue },
+      })
+
+      const shareWithRelations = await tx.deliveryShare.findUniqueOrThrow({
+        where: { id: share.id },
+        include: {
+          items: {
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+            include: { asset: true },
+          },
+          comments: {
+            orderBy: { createdAt: 'desc' },
+            include: { item: { select: { id: true, title: true } } },
+          },
         },
-        comments: {
-          orderBy: { createdAt: 'desc' },
-          include: { item: { select: { id: true, title: true } } },
-        },
-      },
+      })
+      return { shareWithRelations, items }
     })
 
     return jsonOk({
       share: serializeDeliveryShare(shareWithRelations),
       items,
-      publicUrl: `/delivery/${share.token}`,
+      publicUrl: `/delivery/${shareWithRelations.token}`,
     }, { status: 201 })
   } catch (error) {
     console.error('[delivery-submit] failed', { projectId: params.projectId, error })

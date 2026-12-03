@@ -60,7 +60,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
 
     const existing = await db.deliveryShare.findFirst({
-      where: { projectId: params.projectId, ownerId: user.id },
+      where: { projectId: params.projectId, ownerId: user.id, revisionNo: null },
       orderBy: { createdAt: 'desc' },
     })
 

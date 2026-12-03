@@ -499,6 +499,7 @@ model Project {
   ratingCount Int               @default(0)
   thumbnailUrl String?
   productionBrief Json?
+  deliveryRevisionCounter Int @default(0)
   publishedAt DateTime?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
@@ -682,6 +683,8 @@ model DeliveryShare {
   recipientEmail String?
   message        String?   @db.Text
   metadataJson   Json?
+  revisionNo    Int?
+  snapshotJson  Json?
   expiresAt DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -696,6 +699,7 @@ model DeliveryShare {
   @@index([recipientEmail])
   @@index([status])
   @@index([createdAt])
+  @@unique([projectId, revisionNo])
 }
 
 model DeliveryItem {
