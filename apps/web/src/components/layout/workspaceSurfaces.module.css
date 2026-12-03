@@ -1,0 +1,43 @@
+.page {
+  min-height: 100vh;
+  background: var(--cc-paper);
+  color: var(--cc-ink);
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.page :global([style*="background: rgba(255,255,255"]),
+.page :global([style*="background: rgba(255, 255, 255"]) {
+  background-color: #fff !important;
+}
+
+.page :global([style*="background: rgba(10,10,15"]),
+.page :global([style*="background: rgba(10, 10, 15"]) {
+  background: rgba(247, 248, 246, 0.96) !important;
+  color: var(--cc-ink) !important;
+  border-color: var(--cc-line) !important;
+  backdrop-filter: none !important;
+}
+
+.page :global([style*="border: 1px solid rgba(255,255,255"]),
+.page :global([style*="border: 1px solid rgba(255, 255, 255"]) {
+  border-color: var(--cc-line) !important;
+}
+
+.page :global([style*="color: rgba(255,255,255"]),
+.page :global([style*="color: rgba(255, 255, 255"]) {
+  color: var(--cc-muted) !important;
+}
+
+.page :global([style*="color: #fff"]) {
+  color: var(--cc-ink) !important;
+}
+
+.page :global(button[style*="background: #fff"]) {
+  background: var(--cc-blue) !important;
+  color: #fff !important;
+}
+
+.page :global([style*="rgba(255,255,255,0.03)"]),
+.page :global([style*="rgba(255, 255, 255, 0.03)"]) {
+  border-color: var(--cc-line) !important;
+}

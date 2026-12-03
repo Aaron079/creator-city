@@ -92,6 +92,41 @@
   transform: translate3d(0, -50%, 0);
 }
 
+.root:not(.rootCreate) .floatingButton {
+  height: 44px;
+  width: 44px;
+  border-radius: 12px;
+  border-color: var(--cc-line);
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--cc-ink);
+  box-shadow: 0 4px 14px rgba(20, 23, 27, 0.12);
+  backdrop-filter: blur(12px);
+}
+
+.root:not(.rootCreate) .floatingButton:hover,
+.root:not(.rootCreate) .floatingButton:focus-visible {
+  transform: none;
+  border-color: var(--cc-blue);
+  background: #fff;
+}
+
+.root:not(.rootCreate) .agentMark {
+  height: 30px;
+  width: 30px;
+  border-radius: 8px;
+  background: var(--cc-blue);
+  color: #fff;
+  font-weight: 650;
+}
+
+.root:not(.rootCreate) .buttonTooltip {
+  border-color: var(--cc-line);
+  background: #fff;
+  color: var(--cc-ink);
+  box-shadow: 0 6px 18px rgba(20, 23, 27, 0.1);
+  backdrop-filter: none;
+}
+
 .panel {
   position: absolute;
   right: 0;

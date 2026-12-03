@@ -5,6 +5,15 @@
 :root {
   --font-geist-sans: system-ui, sans-serif;
   --font-geist-mono: monospace;
+  --cc-paper: #f7f8f6;
+  --cc-paper-raised: #ffffff;
+  --cc-ink: #14171b;
+  --cc-muted: #66717e;
+  --cc-line: #d8dde3;
+  --cc-blue: #2456d8;
+  --cc-red: #c85b4b;
+  --cc-glass: rgba(255, 255, 255, 0.78);
+  --cc-glass-line: rgba(39, 57, 79, 0.16);
 }
 
 @layer base {

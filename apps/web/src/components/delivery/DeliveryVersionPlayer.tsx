@@ -32,7 +32,7 @@ export function DeliveryVersionPlayer({
 
   const url = activeItem?.url
   return (
-    <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c121a] shadow-[0_24px_60px_rgba(0,0,0,0.24)]">
+    <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#f3f5f4] shadow-[0_24px_60px_rgba(0,0,0,0.24)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-4 py-3.5 sm:px-5">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/34">Review player</p>
@@ -84,7 +84,7 @@ export function DeliveryVersionPlayer({
           ) : activeItem.type === 'text' ? (
             <div className="max-h-[520px] w-full max-w-3xl overflow-auto rounded-xl border border-white/[0.07] bg-black/20 p-5 text-sm leading-7 text-white/74 whitespace-pre-wrap">{activeItem.contentText || '暂无文本内容。'}</div>
           ) : (
-            <a href={url} target="_blank" rel="noreferrer" className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-cyan-100 transition-colors duration-150 hover:border-cyan-100/30 hover:bg-cyan-100/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/45 motion-reduce:transition-none">打开交付文件</a>
+            <a href={url} target="_blank" rel="noreferrer" className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white transition-colors duration-150 hover:border-cyan-100/30 hover:bg-[#1e49bc]/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/45 motion-reduce:transition-none">打开交付文件</a>
           )}
         </div>
 

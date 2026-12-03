@@ -3,6 +3,8 @@
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
+import { TopNavigation } from '@/components/layout/TopNavigation'
+import surfaceStyles from '@/components/layout/workspaceSurfaces.module.css'
 import { useCurrentUser } from '@/lib/auth/use-current-user'
 
 const PROJECTS_CACHE_KEY = 'creator-city:projects-cache'
@@ -355,49 +357,19 @@ export default function ProjectsPage() {
   const completedCount = projects.filter((p) => p.status === 'COMPLETED').length
 
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: '#0a0a0f',
-      color: '#fff',
-      fontFamily: 'system-ui,-apple-system,sans-serif',
-    }}>
-      {/* Header */}
-      <div style={{
-        position: 'sticky',
-        top: 0,
-        zIndex: 100,
-        height: 60,
-        background: 'rgba(10,10,15,0.85)',
-        backdropFilter: 'blur(20px)',
-        borderBottom: '1px solid rgba(255,255,255,0.07)',
-        display: 'flex',
-        alignItems: 'center',
-        padding: '0 24px',
-        gap: 16,
-      }}>
-        <a href="/create" style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', textDecoration: 'none', whiteSpace: 'nowrap' }}>← 返回画布</a>
-        <span style={{ color: 'rgba(255,255,255,0.15)' }}>|</span>
-        <span style={{ fontSize: 15, fontWeight: 700, color: '#fff' }}>项目中心</span>
-        <div style={{ flex: 1 }} />
-        <button
-          type="button"
-          onClick={() => setNewProjectOpen(true)}
-          style={{
-            padding: '6px 16px',
-            borderRadius: 6,
-            fontSize: 13,
-            fontWeight: 600,
-            color: '#000',
-            background: '#fff',
-            border: 'none',
-            cursor: 'pointer',
-          }}
-        >
-          + 新建项目
-        </button>
-      </div>
-
-      <div style={{ maxWidth: 960, margin: '0 auto', padding: '32px 24px' }}>
+    <div className={surfaceStyles.page}>
+      <TopNavigation />
+      <main style={{ maxWidth: 1120, margin: '0 auto', padding: '104px 24px 48px' }}>
+        <div style={{ display: 'flex', alignItems: 'end', justifyContent: 'space-between', gap: 24, marginBottom: 28, flexWrap: 'wrap' }}>
+          <div>
+            <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.16em', color: 'var(--cc-blue)', marginBottom: 8 }}>项目工作区</p>
+            <h1 style={{ fontSize: 34, fontWeight: 600, letterSpacing: '-0.045em', color: '#14171b' }}>项目中心</h1>
+            <p style={{ fontSize: 14, color: 'var(--cc-muted)', marginTop: 8 }}>管理制作中的项目、素材与交付进度。</p>
+          </div>
+          <button type="button" onClick={() => setNewProjectOpen(true)} style={{ padding: '10px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, color: '#fff', background: 'var(--cc-blue)', border: 0, cursor: 'pointer' }}>
+            + 新建项目
+          </button>
+        </div>
         {/* Stats */}
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 28 }}>
           <StatCard label="全部项目" value={total} />
@@ -476,7 +448,7 @@ export default function ProjectsPage() {
             ))}
           </div>
         )}
-      </div>
+      </main>
 
       <NewProjectDialog
         open={newProjectOpen}

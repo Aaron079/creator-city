@@ -14,43 +14,23 @@ export const metadata = {
 }
 
 const glassPanel = {
-  borderRadius: 20,
-  border: '1px solid #dbe3ef',
+  borderRadius: 12,
+  border: '1px solid #d8dde3',
   background: '#fff',
   padding: '24px',
-  boxShadow: '0 10px 30px rgba(16,24,40,0.05)',
+  boxShadow: 'none',
 }
 
 const card = {
-  borderRadius: 16,
-  border: '1px solid #e4eaf3',
-  background: '#f8fafc',
+  borderRadius: 12,
+  border: '1px solid #d8dde3',
+  background: '#fff',
   padding: '16px 18px',
 }
 
 export default function MarketplacePage() {
   return (
-    <div style={{ minHeight: '100vh', background: '#f6f8fb', color: '#101828' }}>
-      <style
-        dangerouslySetInnerHTML={{
-          __html: `
-            .marketplace-section-header > div {
-              border-bottom-color: #dbe3ef !important;
-            }
-            .marketplace-section-header a,
-            .marketplace-section-header span {
-              color: #667085 !important;
-            }
-            .marketplace-section-header nav a[href="/marketplace"] {
-              background: #e8f0ff !important;
-              color: #2563eb !important;
-            }
-            .marketplace-section-header > div > span {
-              background: #dbe3ef !important;
-            }
-          `,
-        }}
-      />
+    <div style={{ minHeight: '100vh', background: 'var(--cc-paper)', color: 'var(--cc-ink)' }}>
       <TopNavigation />
 
       <main
@@ -74,11 +54,11 @@ export default function MarketplacePage() {
         {/* ── Hero banner ── */}
         <section
           style={{
-            borderRadius: 24,
-            border: '1px solid #dbe3ef',
-            background: 'linear-gradient(135deg,#ffffff 0%,#f4f8ff 100%)',
+              borderRadius: 12,
+              border: '1px solid #d8dde3',
+              background: '#fff',
             padding: '32px',
-            boxShadow: '0 18px 50px rgba(16,24,40,0.07)',
+              boxShadow: 'none',
           }}
         >
           <div

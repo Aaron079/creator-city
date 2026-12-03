@@ -26,7 +26,7 @@ export function DeliveryVersionTimeline({
     : []
   if (revisions.length === 0) {
     return (
-      <div className="rounded-2xl border border-white/[0.08] bg-[#111821]/80 px-5 py-7 text-center">
+      <div className="rounded-2xl border border-white/[0.08] bg-white px-5 py-7 text-center">
         <p className="text-sm font-medium text-white/75">还没有正式交付版次</p>
         <p className="mt-2 text-xs leading-5 text-white/45">提交给客户后，版本时间线和对比摘要会显示在这里。</p>
       </div>
@@ -34,7 +34,7 @@ export function DeliveryVersionTimeline({
   }
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#111821]/80 p-4 sm:p-5">
+    <div className="rounded-2xl border border-white/[0.08] bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-white/35">Delivery history</p>
@@ -47,7 +47,7 @@ export function DeliveryVersionTimeline({
               value={beforeId ?? ''}
               onChange={(event) => onBeforeChange(event.target.value)}
               aria-label="选择用于对比的旧版"
-              className="min-h-10 cursor-pointer rounded-xl border border-white/10 bg-[#0b1119] px-3 text-xs text-white/80 outline-none transition-colors duration-150 hover:border-white/20 focus-visible:border-cyan-200/60 focus-visible:ring-2 focus-visible:ring-cyan-200/20 motion-reduce:transition-none"
+              className="min-h-10 cursor-pointer rounded-xl border border-white/10 bg-white px-3 text-xs text-white/80 outline-none transition-colors duration-150 hover:border-white/20 focus-visible:border-cyan-200/60 focus-visible:ring-2 focus-visible:ring-cyan-200/20 motion-reduce:transition-none"
             >
               {beforeOptions.map((revision) => (
                 <option key={revision.id} value={revision.id}>V{revision.revisionNo} · {revision.title}</option>
@@ -75,7 +75,7 @@ export function DeliveryVersionTimeline({
                   onClick={() => onAfterChange(revision.id)}
                   className={`group min-h-[76px] min-w-[148px] cursor-pointer rounded-xl border px-3.5 py-3 text-left outline-none transition-[transform,background-color,border-color,box-shadow] duration-150 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-cyan-200/45 motion-reduce:transition-none ${cardState}`}
                 >
-                  <span className={`block text-[10px] font-semibold uppercase tracking-[0.16em] ${selected ? 'text-cyan-100' : 'text-white/42 group-hover:text-white/70'}`}>
+                  <span className={`block text-[10px] font-semibold uppercase tracking-[0.16em] ${selected ? 'text-white' : 'text-white/42 group-hover:text-white/70'}`}>
                     {selected ? '当前对比版' : comparisonBase ? '对比基准' : '交付版次'}
                   </span>
                   <span className="mt-1 block text-sm font-semibold text-white/90">V{revision.revisionNo}</span>

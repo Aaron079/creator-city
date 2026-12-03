@@ -480,10 +480,10 @@ function ListingCard({
   return (
     <div
       style={{
-        borderRadius: 18,
-        border: '1px solid #dbe3ef',
+        borderRadius: 12,
+        border: '1px solid #d8dde3',
         background: '#ffffff',
-        boxShadow: '0 18px 45px rgba(15, 23, 42, 0.07)',
+        boxShadow: 'none',
         padding: '16px 18px',
         display: 'flex',
         flexDirection: 'column',
@@ -497,7 +497,7 @@ function ListingCard({
           aspectRatio: '16/9',
           borderRadius: 12,
           overflow: 'hidden',
-          background: '#f2f6fb',
+          background: '#f3f5f4',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -568,7 +568,7 @@ function ListingCard({
             fontSize: 12,
             padding: '7px 0',
             borderRadius: 10,
-            border: '1px solid #dbe3ef',
+            border: '1px solid #d8dde3',
             background: '#ffffff',
             color: '#344054',
             textDecoration: 'none',
@@ -649,9 +649,9 @@ export function MarketplaceListings() {
     <section
       style={{
         borderRadius: 24,
-        border: '1px solid #dbe3ef',
+        border: '1px solid #d8dde3',
         background: '#ffffff',
-        boxShadow: '0 24px 60px rgba(15, 23, 42, 0.08)',
+        boxShadow: 'none',
         padding: '24px',
       }}
     >

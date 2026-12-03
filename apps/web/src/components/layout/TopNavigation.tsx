@@ -8,7 +8,6 @@ import { useAuthStore } from '@/store/auth.store'
 import { clientLogout } from '@/lib/auth/client'
 import { useCurrentUser } from '@/lib/auth/use-current-user'
 import { clearUserScopedLocalState } from '@/lib/client-storage/clearUserLocalState'
-import { MagicBentoLink } from '@/components/layout/MagicBentoLink'
 import styles from './nonCanvasShell.module.css'
 
 type NavItem = { label: string; href: string; badge?: string }
@@ -17,11 +16,26 @@ type SearchItem = { label: string; href: string; group: string; keywords: string
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    label: '创作', key: 'create',
+    label: '项目', key: 'workspace',
+    items: [
+      { label: '项目中心', href: '/projects' },
+      { label: '工作台', href: '/dashboard' },
+      { label: '资产中心', href: '/assets' },
+    ],
+  },
+  {
+    label: '工作室', key: 'create',
     items: [
       { label: 'AI 画布', href: '/create' },
       { label: '生成任务', href: '/tasks' },
       { label: 'API 中心', href: '/providers' },
+    ],
+  },
+  {
+    label: '审片', key: 'review',
+    items: [
+      { label: '进入项目审片', href: '/projects' },
+      { label: '客户交付', href: '/projects' },
     ],
   },
   {
@@ -36,38 +50,19 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: '工作台', key: 'workspace',
-    items: [
-      { label: '项目中心', href: '/projects' },
-      { label: '资产中心', href: '/assets' },
-      { label: 'Dashboard', href: '/dashboard' },
-    ],
-  },
-  {
-    label: '我的 API', key: 'myapi',
+    label: '更多', key: 'more',
     items: [
       { label: 'API 账户管理', href: '/account/providers' },
       { label: 'API Key 接入指南', href: '/help/api-keys' },
       { label: '生成用量', href: '/account/usage' },
       { label: '平台模型中心', href: '/providers' },
-    ],
-  },
-  {
-    label: '平台', key: 'platform',
-    items: [
       { label: '路线图', href: '/roadmap' },
       { label: '商业模式', href: '/pricing' },
       { label: '协议版权', href: '/terms-preview' },
       { label: '本地部署', href: '/local-deploy-preview' },
       { label: '企业版', href: '/enterprise-preview' },
-    ],
-  },
-  {
-    label: '社区与帮助', key: 'community',
-    items: [
       { label: '社区', href: '/community' },
       { label: '诊断帮助', href: '/help' },
-      { label: 'API Key 接入指南', href: '/help/api-keys' },
       { label: '提交反馈', href: '/feedback' },
     ],
   },
@@ -242,23 +237,22 @@ export function TopNavigation() {
                         const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
                         if (!isCanvasRoute) {
                           return (
-                            <MagicBentoLink
+                            <Link
                               key={item.href}
                               href={item.href}
-                              active={active}
-                              className="mx-1.5 my-1 text-[12px]"
-                              glowColor={group.key === 'market' ? '236, 72, 153' : group.key === 'workspace' ? '6, 182, 212' : group.key === 'myapi' ? '99, 102, 241' : '132, 0, 255'}
+                              aria-current={active ? 'page' : undefined}
+                              className={`${styles.navMenuItemLight} mx-1.5 my-1 flex items-center rounded-lg px-3 py-2 text-[12px]`}
                               onClick={isCreate ? handleCreateClick : undefined}
                             >
                               <span className="flex w-full items-center justify-between gap-2">
                                 <span>{item.label}</span>
                                 {item.badge ? (
-                                  <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white/55">
+                                  <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-500">
                                     {item.badge}
                                   </span>
                                 ) : null}
                               </span>
-                            </MagicBentoLink>
+                            </Link>
                           )
                         }
                         return (
@@ -291,7 +285,7 @@ export function TopNavigation() {
           {/* Community shortcut */}
           <Link
             href="/community"
-            className={`hidden rounded-xl px-2 py-1 text-[12px] transition sm:inline-flex ${isCanvasRoute ? 'border border-white/10 bg-white/[0.04] text-white/55 hover:border-white/20 hover:text-white' : 'border border-white/10 bg-white/[0.04] text-white/58 hover:border-fuchsia-400/40 hover:bg-fuchsia-500/10 hover:text-white'}`}
+            className={`hidden rounded-lg px-2.5 py-1.5 text-[12px] transition sm:inline-flex ${isCanvasRoute ? 'border border-white/10 bg-white/[0.04] text-white/55 hover:border-white/20 hover:text-white' : styles.navUtilityLight}`}
           >
             社群
           </Link>
@@ -300,7 +294,7 @@ export function TopNavigation() {
           <div className="relative" ref={searchRef}>
             <button
               onClick={() => setSearchOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2 py-1 text-[12px] transition ${isCanvasRoute ? 'border border-white/10 bg-white/[0.04] text-white/55 hover:border-white/20 hover:text-white' : 'border border-white/10 bg-white/[0.04] text-white/58 hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-white'}`}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] transition ${isCanvasRoute ? 'border border-white/10 bg-white/[0.04] text-white/55 hover:border-white/20 hover:text-white' : styles.navUtilityLight}`}
             >
               <span aria-hidden="true">⌕</span>
               <span className="hidden sm:inline">搜索</span>
@@ -311,13 +305,13 @@ export function TopNavigation() {
                 className={`${isCanvasRoute ? styles.navMenuDark : styles.navMenuLight} absolute right-0 top-full z-[200] mt-2 w-[min(380px,calc(100vw-24px))] overflow-hidden rounded-2xl`}
               >
                 <div className="p-2.5">
-                  <input
+                <input
                     autoFocus
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="搜索页面、功能或流程…"
-                    className={`w-full rounded-xl px-3 py-2 text-[13px] outline-none ${isCanvasRoute ? 'border border-white/10 bg-white/[0.06] text-white placeholder-white/30 focus:border-white/20' : 'border border-white/10 bg-white/[0.06] text-white placeholder-white/30 focus:border-indigo-300/50'}`}
+                    className={`w-full rounded-lg px-3 py-2 text-[13px] outline-none ${isCanvasRoute ? 'border border-white/10 bg-white/[0.06] text-white placeholder-white/30 focus:border-white/20' : styles.searchInputLight}`}
                   />
                 </div>
                 <div className="max-h-[300px] overflow-y-auto px-1.5 pb-2">
@@ -327,21 +321,20 @@ export function TopNavigation() {
                     filteredItems.map((item) => {
                       if (!isCanvasRoute) {
                         return (
-                          <MagicBentoLink
+                          <Link
                             key={`${item.group}-${item.href}-${item.label}`}
                             href={item.href}
-                            className="my-1 text-[12px]"
-                            glowColor="99, 102, 241"
+                            className={`${styles.navMenuItemLight} my-1 flex rounded-lg px-3 py-2 text-[12px]`}
                             onClick={() => { setSearchOpen(false); setSearchQuery('') }}
                           >
                             <span className="flex w-full items-center justify-between gap-3">
                               <span className="min-w-0">
-                                <span className="block text-[13px] text-white/85">{item.label}</span>
-                                <span className="block truncate font-mono text-[10px] text-white/35">{item.href}</span>
+                                <span className="block text-[13px]">{item.label}</span>
+                                <span className="block truncate font-mono text-[10px] opacity-55">{item.href}</span>
                               </span>
-                              <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-white/45">{item.group}</span>
+                              <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">{item.group}</span>
                             </span>
-                          </MagicBentoLink>
+                          </Link>
                         )
                       }
                       return (
@@ -429,12 +422,12 @@ export function TopNavigation() {
                     </>
                   ) : (
                     <div className="px-1.5">
-                      <MagicBentoLink href="/account/providers" className="my-1 text-[12px]" glowColor="99, 102, 241" onClick={() => setOpenMenu(null)}>
+                      <Link href="/account/providers" className={`${styles.navMenuItemLight} my-1 flex rounded-lg px-3 py-2 text-[12px]`} onClick={() => setOpenMenu(null)}>
                         <span className="flex items-center gap-2.5"><span>⚡</span> 我的 API 账户</span>
-                      </MagicBentoLink>
-                      <MagicBentoLink href="/account/usage" className="my-1 text-[12px]" glowColor="6, 182, 212" onClick={() => setOpenMenu(null)}>
+                      </Link>
+                      <Link href="/account/usage" className={`${styles.navMenuItemLight} my-1 flex rounded-lg px-3 py-2 text-[12px]`} onClick={() => setOpenMenu(null)}>
                         <span className="flex items-center gap-2.5"><span>📊</span> 生成用量</span>
-                      </MagicBentoLink>
+                      </Link>
                     </div>
                   )}
                   <Link
@@ -454,9 +447,9 @@ export function TopNavigation() {
                     </Link>
                   ) : (
                     <div className="px-1.5">
-                      <MagicBentoLink href="/account/membership" className="my-1 text-[12px]" glowColor="245, 158, 11" onClick={() => setOpenMenu(null)}>
+                      <Link href="/account/membership" className={`${styles.navMenuItemLight} my-1 flex rounded-lg px-3 py-2 text-[12px]`} onClick={() => setOpenMenu(null)}>
                         <span className="flex items-center gap-2.5"><span>★</span> 会员中心</span>
-                      </MagicBentoLink>
+                      </Link>
                     </div>
                   )}
 

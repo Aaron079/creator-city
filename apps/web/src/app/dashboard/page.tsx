@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useCurrentUser } from '@/lib/auth/use-current-user'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
+import { TopNavigation } from '@/components/layout/TopNavigation'
+import surfaceStyles from '@/components/layout/workspaceSurfaces.module.css'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -83,139 +85,6 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
       marginBottom: 12,
     }}>
       {children}
-    </div>
-  )
-}
-
-// ─── Navigation (grouped) ─────────────────────────────────────────────────────
-
-function TopNav({ onNewProject }: { onNewProject: () => void }) {
-  const [openGroup, setOpenGroup] = useState<string | null>(null)
-
-  const groups = [
-    {
-      id: 'create',
-      label: '创作',
-      items: [
-        { label: '工作台', href: '/dashboard' },
-        { label: '创作画布', href: '/create' },
-        { label: '新建项目', href: null, onClick: onNewProject },
-      ],
-    },
-    {
-      id: 'manage',
-      label: '管理',
-      items: [
-        { label: '项目中心', href: '/projects' },
-        { label: '资产中心', href: '/assets' },
-        { label: '生成任务', href: '/tasks' },
-      ],
-    },
-    {
-      id: 'system',
-      label: '系统',
-      items: [
-        { label: 'API 中心', href: '/providers' },
-      ],
-    },
-  ]
-
-  return (
-    <div style={{
-      position: 'sticky', top: 0, zIndex: 100,
-      height: 56, background: 'rgba(10,10,15,0.9)',
-      backdropFilter: 'blur(20px)',
-      borderBottom: '1px solid rgba(255,255,255,0.07)',
-      display: 'flex', alignItems: 'center', padding: '0 24px', gap: 4,
-    }}
-      onMouseLeave={() => setOpenGroup(null)}
-    >
-      {/* Logo / brand */}
-      <span style={{ fontSize: 13, fontWeight: 800, color: '#fff', marginRight: 16, letterSpacing: '-0.02em' }}>
-        Creator City
-      </span>
-
-      {/* Groups */}
-      {groups.map((group) => (
-        <div key={group.id} style={{ position: 'relative' }}>
-          <button
-            type="button"
-            onMouseEnter={() => setOpenGroup(group.id)}
-            onClick={() => setOpenGroup(openGroup === group.id ? null : group.id)}
-            style={{
-              padding: '5px 10px', borderRadius: 6, fontSize: 13, fontWeight: 500,
-              color: openGroup === group.id ? '#fff' : 'rgba(255,255,255,0.6)',
-              background: openGroup === group.id ? 'rgba(255,255,255,0.1)' : 'transparent',
-              border: 'none', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: 4,
-              transition: 'color 0.15s, background 0.15s',
-            }}
-          >
-            {group.label}
-            <span style={{ fontSize: 9, opacity: 0.6 }}>▾</span>
-          </button>
-
-          {openGroup === group.id ? (
-            <div style={{
-              position: 'absolute', top: '100%', left: 0,
-              marginTop: 4, minWidth: 140,
-              background: 'rgba(18,18,26,0.98)',
-              border: '1px solid rgba(255,255,255,0.12)',
-              borderRadius: 8, padding: '4px 0',
-              boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
-              zIndex: 200,
-            }}>
-              {group.items.map((item) => (
-                item.href ? (
-                  <a
-                    key={item.label}
-                    href={item.href}
-                    style={{
-                      display: 'block', padding: '8px 14px',
-                      fontSize: 13, color: 'rgba(255,255,255,0.8)',
-                      textDecoration: 'none',
-                    }}
-                    onMouseEnter={(e) => { (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255,255,255,0.07)' }}
-                    onMouseLeave={(e) => { (e.currentTarget as HTMLAnchorElement).style.background = 'transparent' }}
-                  >
-                    {item.label}
-                  </a>
-                ) : (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => { item.onClick?.(); setOpenGroup(null) }}
-                    style={{
-                      display: 'block', width: '100%', padding: '8px 14px',
-                      fontSize: 13, color: 'rgba(255,255,255,0.8)',
-                      background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left',
-                    }}
-                    onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.07)' }}
-                    onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent' }}
-                  >
-                    {item.label}
-                  </button>
-                )
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ))}
-
-      <div style={{ flex: 1 }} />
-
-      {/* Primary CTA */}
-      <a
-        href="/create"
-        style={{
-          padding: '6px 16px', borderRadius: 6,
-          fontSize: 13, fontWeight: 600,
-          color: '#000', background: '#fff',
-          textDecoration: 'none',
-        }}
-      >
-        进入创作画布
-      </a>
     </div>
   )
 }
@@ -495,22 +364,17 @@ export default function DashboardPage() {
   const failedTasks = tasks.filter((t) => t.status === 'failed').length
 
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: '#0a0a0f',
-      color: '#fff',
-      fontFamily: 'system-ui,-apple-system,sans-serif',
-    }}>
-      <TopNav onNewProject={() => setNewProjectOpen(true)} />
+    <div className={surfaceStyles.page}>
+      <TopNavigation />
 
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '36px 24px' }}>
+      <main style={{ maxWidth: 1120, margin: '0 auto', padding: '104px 24px 48px' }}>
 
         {/* Hero */}
         <div style={{ marginBottom: 36 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.35)', textTransform: 'uppercase', marginBottom: 8 }}>
-            Creator City
+          <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.16em', color: 'var(--cc-blue)', textTransform: 'uppercase', marginBottom: 8 }}>
+            项目工作区
           </div>
-          <h1 style={{ fontSize: 32, fontWeight: 800, color: '#fff', margin: 0, lineHeight: 1.2, letterSpacing: '-0.02em' }}>
+          <h1 style={{ fontSize: 34, fontWeight: 600, color: '#14171b', margin: 0, lineHeight: 1.2, letterSpacing: '-0.045em' }}>
             创作者工作台
           </h1>
           <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.4)', margin: '8px 0 0', maxWidth: 440 }}>
@@ -520,9 +384,9 @@ export default function DashboardPage() {
             <a
               href="/create"
               style={{
-                padding: '10px 22px', borderRadius: 8,
-                fontSize: 14, fontWeight: 700,
-                color: '#000', background: '#fff',
+                padding: '10px 18px', borderRadius: 6,
+                fontSize: 14, fontWeight: 600,
+                color: '#fff', background: 'var(--cc-blue)',
                 textDecoration: 'none',
               }}
             >
@@ -532,11 +396,11 @@ export default function DashboardPage() {
               type="button"
               onClick={() => setNewProjectOpen(true)}
               style={{
-                padding: '10px 18px', borderRadius: 8,
+                padding: '10px 16px', borderRadius: 6,
                 fontSize: 14, fontWeight: 500,
-                color: 'rgba(255,255,255,0.7)',
-                background: 'rgba(255,255,255,0.06)',
-                border: '1px solid rgba(255,255,255,0.12)',
+                color: 'var(--cc-ink)',
+                background: '#fff',
+                border: '1px solid var(--cc-line)',
                 cursor: 'pointer',
               }}
             >
@@ -622,7 +486,7 @@ export default function DashboardPage() {
 
         {/* Footer spacer */}
         <div style={{ height: 48 }} />
-      </div>
+      </main>
 
       <NewProjectDialog open={newProjectOpen} onOpenChange={setNewProjectOpen} source="dashboard" />
     </div>

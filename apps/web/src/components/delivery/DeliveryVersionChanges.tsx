@@ -23,12 +23,12 @@ export function DeliveryVersionChanges({
   comparison: DeliveryVersionComparison | null
 }) {
   if (!comparison) {
-    return <div className="rounded-2xl border border-white/[0.08] bg-[#111821]/80 p-5 text-sm text-white/48">{beforeLabel === '暂无上一版' ? '这是第一个正式版次，暂无更早版本可比较。' : '没有可验证的版本快照可供比较。'}</div>
+    return <div className="rounded-2xl border border-white/[0.08] bg-white p-5 text-sm text-white/48">{beforeLabel === '暂无上一版' ? '这是第一个正式版次，暂无更早版本可比较。' : '没有可验证的版本快照可供比较。'}</div>
   }
 
   const totalChanges = comparison.added.length + comparison.removed.length + comparison.replaced.length + comparison.changed.length
   return (
-    <section className="rounded-2xl border border-white/[0.08] bg-[#111821]/80 p-4 sm:p-5">
+    <section className="rounded-2xl border border-white/[0.08] bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/34">Change notes</p>
@@ -85,12 +85,12 @@ export function DeliveryVersionChanges({
 }
 
 function Metric({ label, value, tone }: { label: string; value: number; tone: 'cyan' | 'rose' | 'amber' | 'neutral' }) {
-  const color = tone === 'cyan' ? 'text-cyan-100' : tone === 'rose' ? 'text-rose-200' : tone === 'amber' ? 'text-amber-100' : 'text-white/82'
+  const color = tone === 'cyan' ? 'text-white' : tone === 'rose' ? 'text-rose-200' : tone === 'amber' ? 'text-amber-100' : 'text-white/82'
   return <div className="rounded-xl border border-white/[0.055] bg-black/15 px-3 py-2.5"><p className="text-[10px] text-white/38">{label}</p><p className={`mt-1 text-lg font-semibold tracking-[-0.04em] ${color}`}>{value}</p></div>
 }
 
 function ChangeRow({ label, title, detail, tone }: { label: string; title: string; detail: string; tone: 'cyan' | 'rose' | 'amber' }) {
-  const badge = tone === 'cyan' ? 'border-cyan-200/15 bg-cyan-200/[0.07] text-cyan-100/85' : tone === 'rose' ? 'border-rose-200/15 bg-rose-200/[0.07] text-rose-100/85' : 'border-amber-200/15 bg-amber-200/[0.07] text-amber-100/85'
+  const badge = tone === 'cyan' ? 'border-cyan-200/15 bg-[var(--cc-blue)]/[0.07] text-white/85' : tone === 'rose' ? 'border-rose-200/15 bg-rose-200/[0.07] text-rose-100/85' : 'border-amber-200/15 bg-amber-200/[0.07] text-amber-100/85'
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.018] px-3 py-2.5">
       <div className="flex min-w-0 items-center gap-2.5"><span className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-medium ${badge}`}>{label}</span><span className="truncate text-xs text-white/76">{title}</span></div>

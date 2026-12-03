@@ -1,22 +1,20 @@
 .shell {
-  --cc-page: #f6f8fb;
-  --cc-page-soft: #eef4fb;
-  --cc-surface: #ffffff;
-  --cc-surface-2: #f8fafc;
-  --cc-ink: #101828;
-  --cc-muted: #667085;
+  --cc-page: var(--cc-paper);
+  --cc-page-soft: #eff1f0;
+  --cc-surface: var(--cc-paper-raised);
+  --cc-surface-2: #f3f5f4;
+  --cc-ink: #14171b;
+  --cc-muted: #66717e;
   --cc-faint: #98a2b3;
-  --cc-border: #dbe3ef;
-  --cc-border-strong: #c9d5e6;
-  --cc-blue: #2563eb;
-  --cc-blue-soft: #e8f0ff;
+  --cc-border: var(--cc-line);
+  --cc-border-strong: #c5cbd1;
+  --cc-blue: #2456d8;
+  --cc-blue-soft: #e9eefb;
   --cc-green: #2e7d5b;
   --cc-amber: #a16207;
   --cc-red: #b42318;
   min-height: 100vh;
-  background:
-    radial-gradient(circle at 12% 0%, rgba(37, 99, 235, 0.08), transparent 30rem),
-    linear-gradient(180deg, #fbfdff 0%, var(--cc-page) 42%, #f3f6fb 100%);
+  background: var(--cc-page);
   color: var(--cc-ink);
 }
 
@@ -155,11 +153,27 @@
 }
 
 .navLight {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(18, 15, 23, 0.86);
-  color: #fff;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--cc-line);
+  background: rgba(247, 248, 246, 0.94);
+  color: var(--cc-ink);
+}
+
+.navLight :global([class*="text-white"]) {
+  color: #46515d !important;
+}
+
+.navLight :global([class*="bg-white/"]) {
+  background-color: #f1f3f2 !important;
+}
+
+.navLight :global([class*="border-white/"]) {
+  border-color: var(--cc-line) !important;
+}
+
+.navLight :global([style*="linear-gradient(90deg"]) {
+  background: none !important;
+  -webkit-text-fill-color: var(--cc-ink) !important;
+  color: var(--cc-ink) !important;
 }
 
 .navDark {
@@ -172,14 +186,15 @@
 
 .navButtonLight {
   border: 1px solid transparent;
-  color: rgba(255, 255, 255, 0.58);
+  color: #505b66;
 }
 
 .navButtonLight:hover,
 .navButtonLightActive {
-  border-color: rgba(132, 0, 255, 0.38);
-  background: rgba(132, 0, 255, 0.12);
-  color: #fff;
+  border-color: transparent;
+  background: transparent;
+  color: var(--cc-ink);
+  box-shadow: inset 0 -2px 0 var(--cc-blue);
 }
 
 .navButtonDark {
@@ -193,11 +208,9 @@
 }
 
 .navMenuLight {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(11, 8, 15, 0.94);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--cc-line);
+  background: var(--cc-paper-raised);
+  box-shadow: 0 16px 36px rgba(20, 23, 27, 0.1);
 }
 
 .navMenuDark {
@@ -207,12 +220,46 @@
 }
 
 .navMenuItemLight {
-  color: rgba(255, 255, 255, 0.58);
+  color: #4f5964;
+  text-decoration: none;
 }
 
 .navMenuItemLight:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: #f2f4f3;
+  color: var(--cc-ink);
+}
+
+.navUtilityLight {
+  border: 1px solid var(--cc-line);
+  background: transparent;
+  color: #505b66;
+  text-decoration: none;
+}
+
+.navUtilityLight:hover {
+  border-color: #aeb8c2;
+  background: #fff;
+  color: var(--cc-ink);
+}
+
+.searchInputLight {
+  border: 1px solid var(--cc-line);
+  background: #fff;
+  color: var(--cc-ink);
+}
+
+.searchInputLight::placeholder {
+  color: #89929c;
+}
+
+.searchInputLight:focus {
+  border-color: var(--cc-blue);
+}
+
+.navLight :global(button:focus-visible),
+.navLight :global(a:focus-visible) {
+  outline: 2px solid var(--cc-blue);
+  outline-offset: 2px;
 }
 
 .navMenuItemDark {

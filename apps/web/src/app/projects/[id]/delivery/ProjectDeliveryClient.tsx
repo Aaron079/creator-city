@@ -428,7 +428,7 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
             <button
               type="button"
               onClick={() => setSubmitOpen(true)}
-              className="rounded-md bg-cyan-200 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-100"
+              className="rounded-md bg-[var(--cc-blue)] px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-[#1e49bc]"
             >
               提交给客户
             </button>
@@ -436,7 +436,7 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
               type="button"
               onClick={() => void createShare()}
               disabled={isPending}
-              className="rounded-md bg-white px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-100 disabled:opacity-50"
+              className="rounded-md bg-white px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-[#1e49bc] disabled:opacity-50"
             >
               {share ? '刷新交付链接' : '创建交付链接'}
             </button>
@@ -444,8 +444,8 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
         </div>
         {share ? (
           <div className="mt-4 rounded-md border border-white/10 bg-black/20 p-3">
-            <div className="break-all font-mono text-xs text-cyan-100">{shareUrl}</div>
-            <a href={`/delivery/${share.token}`} target="_blank" className="mt-3 inline-flex text-sm font-semibold text-cyan-200 underline">
+            <div className="break-all font-mono text-xs text-white">{shareUrl}</div>
+            <a href={`/delivery/${share.token}`} target="_blank" className="mt-3 inline-flex text-sm font-semibold text-white underline">
               打开客户交付页
             </a>
           </div>
@@ -455,7 +455,7 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
 
       {submitOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 py-6">
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-white/10 bg-slate-950 p-5 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-white/10 bg-white p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-lg font-semibold text-white">提交作品给客户</h2>
@@ -691,7 +691,7 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
                         {deliveryShare.recipientEmail ? ` · ${deliveryShare.recipientEmail}` : ''}
                         {deliveryShare.createdAt ? ` · ${new Date(deliveryShare.createdAt).toLocaleString('zh-CN')}` : ''}
                       </div>
-                      <div className="mt-2 break-all font-mono text-xs text-cyan-100">{publicUrl}</div>
+                      <div className="mt-2 break-all font-mono text-xs text-white">{publicUrl}</div>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <button type="button" onClick={() => void copyText(publicUrl)} className="rounded-md border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/75">
