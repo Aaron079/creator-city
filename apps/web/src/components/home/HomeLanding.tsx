@@ -78,7 +78,7 @@ export function HomeLanding() {
           </div>
         </div>
         <div className="relative -mx-10 mt-4 h-[300px] overflow-hidden before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-[12%] before:backdrop-blur-md before:[mask-image:linear-gradient(to_right,black,transparent)] before:content-[''] after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-[12%] after:backdrop-blur-md after:[mask-image:linear-gradient(to_left,black,transparent)] after:content-[''] sm:-mx-12 sm:h-[390px] lg:-mx-16 lg:mt-1 lg:h-[min(56vh,520px)]">
-          <Image src="/brand/storyboard-ribbon.png" alt="由连续电影画幅组成的分镜胶片轨迹" fill priority sizes="100vw" className="object-contain object-center [mask-image:linear-gradient(to_right,transparent_0%,black_9%,black_91%,transparent_100%)]" />
+          <Image src="/brand/glass-light-ribbon.png" alt="层叠透亮、两端渐隐的玻璃光流" fill priority sizes="100vw" className="object-contain object-center [mask-image:linear-gradient(to_right,transparent_0%,black_9%,black_91%,transparent_100%)]" />
         </div>
         <div className="mx-auto mt-1 h-px w-full bg-gradient-to-r from-transparent via-[#9299a1] to-transparent" />
       </section>

@@ -4,7 +4,7 @@
 
 **Goal:** Apply the approved Creator City visual system to the public home, shared navigation, project surfaces, marketplace, and delivery review while preserving existing workflows and canvas locks.
 
-**Architecture:** Add a small set of site-level color and surface tokens without changing the dark canvas base. Build the homepage around the approved static storyboard-ribbon artwork, use one shared light navigation language for non-canvas pages, and restyle page shells with scoped tokens. Keep existing route destinations, auth behavior, API calls, and project/asset data flow intact.
+**Architecture:** Add a small set of site-level color and surface tokens without changing the dark canvas base. Build the homepage around the approved static glass-light-ribbon artwork, use one shared light navigation language for non-canvas pages, and restyle page shells with scoped tokens. Keep existing route destinations, auth behavior, API calls, and project/asset data flow intact.
 
 **Tech Stack:** Next.js App Router, React, Tailwind CSS, CSS Modules, existing image and icon components.
 
@@ -13,7 +13,7 @@
 ## Files and ownership
 
 - Modify `apps/web/src/app/globals.css`: declare the visual system tokens without changing global body defaults or canvas utility behavior.
-- Create `apps/web/public/brand/storyboard-ribbon.png`: the approved Creator City glass-film-strip visual, generated as a static transparent art asset.
+- Create `apps/web/public/brand/glass-light-ribbon.png`: the approved Creator City abstract glass-light visual, generated as a static transparent art asset.
 - Modify `apps/web/src/components/home/HomeLanding.tsx`: replace animated Aurora/pressure type and stacked cards with a static editorial hero and line-based capability sections; retain existing links and auth states.
 - Modify `apps/web/src/components/layout/TopNavigation.tsx` and `nonCanvasShell.module.css`: align non-canvas navigation with the four primary areas and preserve every current destination through grouped links/search.
 - Modify `apps/web/src/components/layout/PageTransition.tsx` and `apps/web/src/app/layout.tsx`: remove decorative route/cursor motion while preserving the `/create` full-height wrapper.
@@ -37,7 +37,7 @@
 --cc-glass-line: rgba(39, 57, 79, 0.16);
 ```
 
-- [ ] Generate the approved storyboard-ribbon artwork as a transparent PNG with four to five linked glass film frames, silver-blue edges, one restrained vermilion line, no copy or UI; save it to `apps/web/public/brand/storyboard-ribbon.png`.
+- [x] Generate the approved glass-light-ribbon artwork as a transparent PNG with layered, flowing glass, silver-blue refraction, one restrained warm line, no frames, copy or UI; save it to `apps/web/public/brand/glass-light-ribbon.png`.
 - [ ] In `HomeLanding.tsx`, remove `SoftAurora`, `TextPressure`, the reduced-motion branching, and the stacked-card perspective hero. Render the product title, short positioning line, existing create/BYOK links, and the new static artwork.
 - [ ] Rebuild the next two homepage sections as a three-column capability grid and a provenance/rights strip separated by hairlines; keep all links and meanings intact.
 - [ ] Confirm the component no longer imports motion-only homepage modules or contains looping/scroll/cursor effects.
@@ -70,7 +70,7 @@
 
 ## Acceptance checklist
 
-- Homepage uses the original Creator City storyboard-ribbon motif and contains no Aurora, kinetic type, cursor trail, or moving card stack.
+- Homepage uses the original Creator City glass-light-ribbon motif and contains no film frames, Aurora, kinetic type, cursor trail, or moving card stack.
 - Non-canvas navigation and the primary public/workspace pages share one paper/ink/blue/vermillion system.
 - Glass appears only in one focused inspector or featured surface; general content rests on matte backgrounds and fine rules.
 - Existing route destinations, auth handling, project data, marketplace restrictions, delivery data, and canvas interactions remain intact.
