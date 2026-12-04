@@ -2,45 +2,9 @@
 
 import Link from 'next/link'
 import { motion } from 'framer-motion'
+import { SHOWCASE_WORKS } from '@/lib/showcase/works'
 
-const FEATURED = [
-  {
-    id: '1',
-    title: '《暗流》',
-    sub: '赛博悬疑短片',
-    creator: 'NeonDirector',
-    tags: ['悬疑', '赛博朋克'],
-    icon: '🎬',
-    likes: '4.8K',
-    views: '32K',
-    fromColor: '#1f0508',
-    accentColor: '#f43f5e',
-  },
-  {
-    id: '3',
-    title: 'Neon City',
-    sub: 'UI 设计作品集',
-    creator: 'PixelForge',
-    tags: ['UI', '赛博'],
-    icon: '🎨',
-    likes: '6.1K',
-    views: '45K',
-    fromColor: '#030e1c',
-    accentColor: '#0ea5e9',
-  },
-  {
-    id: '5',
-    title: '《记忆碎片》',
-    sub: '科幻惊悚剧本',
-    creator: 'ScriptMaster_K',
-    tags: ['科幻', '惊悚'],
-    icon: '📜',
-    likes: '1.7K',
-    views: '9K',
-    fromColor: '#0c0818',
-    accentColor: '#818cf8',
-  },
-]
+const FEATURED = SHOWCASE_WORKS.filter((work) => 'creator' in work)
 
 export function HotWorksSection() {
   return (
@@ -82,7 +46,7 @@ export function HotWorksSection() {
                 <div
                   className="absolute inset-0"
                   style={{
-                    background: `linear-gradient(160deg, ${work.fromColor} 0%, #0a0f1a 100%)`,
+                    background: `linear-gradient(160deg, ${work.from} 0%, #0a0f1a 100%)`,
                   }}
                 />
 
@@ -107,7 +71,7 @@ export function HotWorksSection() {
                 {/* Accent color halo */}
                 <div
                   className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 rounded-full blur-[60px] opacity-0 group-hover:opacity-20 transition-opacity duration-700 pointer-events-none"
-                  style={{ background: work.accentColor }}
+                  style={{ background: work.accent }}
                 />
 
                 {/* Top tags */}
@@ -127,8 +91,8 @@ export function HotWorksSection() {
                   <h3 className="text-xl font-bold text-white leading-tight mb-0.5 tracking-tight">
                     {work.title}
                   </h3>
-                  <p className="text-xs mb-3 font-medium" style={{ color: work.accentColor }}>
-                    {work.sub}
+                  <p className="text-xs mb-3 font-medium" style={{ color: work.accent }}>
+                    {work.subtitle}
                   </p>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-gray-500">{work.creator}</span>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -306,6 +307,7 @@ export default function TasksPage() {
   const [tasks, setTasks] = useState<GenerationTask[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [authRequired, setAuthRequired] = useState(false)
 
   const [typeFilter, setTypeFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -313,12 +315,18 @@ export default function TasksPage() {
   const fetchTasks = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setAuthRequired(false)
     try {
       const params = new URLSearchParams({ limit: '50' })
       if (typeFilter) params.set('type', typeFilter)
       if (statusFilter) params.set('status', statusFilter)
       const res = await fetch(`/api/generation-tasks?${params.toString()}`)
       const data: ApiResponse = await res.json() as ApiResponse
+      if (res.status === 401 || data.error === 'AUTH_REQUIRED') {
+        setAuthRequired(true)
+        setTasks([])
+        return
+      }
       if (!data.success) {
         setError(data.message ?? data.error ?? '读取失败')
         setTasks([])
@@ -361,14 +369,16 @@ export default function TasksPage() {
         <h1 style={{ fontSize:'14px',fontWeight:600,color:'rgba(255,255,255,0.75)',margin:0 }}>生成任务中心</h1>
         <div style={{ marginLeft:'auto',display:'flex',alignItems:'center',gap:'8px' }}>
           <span style={{ fontSize:'11px',color:'rgba(255,255,255,0.22)' }}>只读 · 不触发生成</span>
-          <button
-            type="button"
-            onClick={() => { void fetchTasks() }}
-            disabled={loading}
-            style={{ padding:'5px 12px',borderRadius:'7px',border:'1px solid rgba(255,255,255,0.1)',background:'rgba(255,255,255,0.05)',color:'rgba(255,255,255,0.55)',fontSize:'12px',cursor:loading?'not-allowed':'pointer' }}
-          >
-            {loading ? '加载中…' : '刷新'}
-          </button>
+          {!authRequired && (
+            <button
+              type="button"
+              onClick={() => { void fetchTasks() }}
+              disabled={loading}
+              style={{ padding:'5px 12px',borderRadius:'7px',border:'1px solid rgba(255,255,255,0.1)',background:'rgba(255,255,255,0.05)',color:'rgba(255,255,255,0.55)',fontSize:'12px',cursor:loading?'not-allowed':'pointer' }}
+            >
+              {loading ? '加载中…' : '刷新'}
+            </button>
+          )}
         </div>
       </header>
 
@@ -380,7 +390,7 @@ export default function TasksPage() {
         </div>
 
         {/* Stats */}
-        {!loading && !error ? (
+        {!loading && !error && !authRequired ? (
           <div style={{ display:'flex',gap:'10px',flexWrap:'wrap',marginBottom:'32px' }}>
             <StatCard label="全部任务" value={stats.total} />
             <StatCard label="进行中" value={stats.running} accent={stats.running > 0 ? '#60a5fa' : undefined} />
@@ -392,34 +402,49 @@ export default function TasksPage() {
         ) : null}
 
         {/* Filters */}
-        <div style={{ display:'flex',gap:'10px',flexWrap:'wrap',marginBottom:'24px',alignItems:'center' }}>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            style={SELECT_STYLE}
-            aria-label="按类型筛选"
-          >
-            {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            style={SELECT_STYLE}
-            aria-label="按状态筛选"
-          >
-            {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          {tasks.length > 0 ? (
-            <span style={{ fontSize:'12px',color:'rgba(255,255,255,0.28)',marginLeft:'auto' }}>
-              显示 {tasks.length} 条
-            </span>
-          ) : null}
-        </div>
+        {!authRequired && (
+          <div style={{ display:'flex',gap:'10px',flexWrap:'wrap',marginBottom:'24px',alignItems:'center' }}>
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              style={SELECT_STYLE}
+              aria-label="按类型筛选"
+            >
+              {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              style={SELECT_STYLE}
+              aria-label="按状态筛选"
+            >
+              {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            {tasks.length > 0 ? (
+              <span style={{ fontSize:'12px',color:'rgba(255,255,255,0.28)',marginLeft:'auto' }}>
+                显示 {tasks.length} 条
+              </span>
+            ) : null}
+          </div>
+        )}
 
         {/* Content */}
         {loading ? (
           <div style={{ display:'flex',alignItems:'center',justifyContent:'center',padding:'80px 0',color:'rgba(255,255,255,0.28)',fontSize:'14px' }}>
             加载中…
+          </div>
+        ) : authRequired ? (
+          <div style={{ display:'flex',flexDirection:'column',alignItems:'center',padding:'80px 24px',gap:'12px',textAlign:'center' }}>
+            <div style={{ fontSize:'16px',fontWeight:600,color:'rgba(255,255,255,0.82)' }}>登录后查看生成任务</div>
+            <div style={{ maxWidth:'420px',fontSize:'13px',lineHeight:1.6,color:'rgba(255,255,255,0.42)' }}>
+              登录后即可查看与账号关联的任务记录。此页面只读，不会触发生成。
+            </div>
+            <Link
+              href="/auth/login?next=%2Ftasks"
+              style={{ marginTop:'8px',padding:'9px 16px',borderRadius:'8px',background:'#315ee8',color:'#fff',fontSize:'13px',fontWeight:600,textDecoration:'none' }}
+            >
+              登录后继续
+            </Link>
           </div>
         ) : error ? (
           <div style={{ display:'flex',flexDirection:'column',alignItems:'center',padding:'80px 0',gap:'12px' }}>

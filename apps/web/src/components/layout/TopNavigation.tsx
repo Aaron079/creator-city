@@ -132,9 +132,14 @@ export function TopNavigation() {
   const effectiveUser = sessionUser ?? ((sessionStatus === 'loading' || sessionStatus === 'unknown') ? user : null)
   const effectiveIsAuthenticated = sessionStatus === 'authenticated' || ((sessionStatus === 'loading' || sessionStatus === 'unknown') && isAuthenticated)
 
-  // Unified hover dropdown — single open key + 150 ms close delay
+  // Navigation dropdowns share a single open key.
   const [openMenu, setOpenMenu] = useState<string | null>(null)
   const menuTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const handleMenuToggle = useCallback((key: string) => {
+    if (menuTimer.current) clearTimeout(menuTimer.current)
+    setOpenMenu((current) => current === key ? null : key)
+  }, [])
 
   const handleMenuEnter = useCallback((key: string) => {
     if (menuTimer.current) clearTimeout(menuTimer.current)
@@ -144,6 +149,30 @@ export function TopNavigation() {
   const handleMenuLeave = useCallback(() => {
     menuTimer.current = setTimeout(() => setOpenMenu(null), 150)
   }, [])
+
+  useEffect(() => {
+    if (!openMenu) return
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (event.target instanceof Element && !event.target.closest('[data-navigation-menu]')) {
+        setOpenMenu(null)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenu(null)
+    }
+
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [openMenu])
+
+  useEffect(() => {
+    setOpenMenu(null)
+  }, [pathname])
 
   // Local search state — no fetch, no API
   const [searchOpen, setSearchOpen] = useState(false)
@@ -212,10 +241,13 @@ export function TopNavigation() {
                 <div
                   key={group.key}
                   className="relative"
-                  onMouseEnter={() => handleMenuEnter(group.key)}
-                  onMouseLeave={handleMenuLeave}
+                  data-navigation-menu
                 >
                   <button
+                    type="button"
+                    aria-expanded={openMenu === group.key}
+                    aria-controls={`nav-menu-${group.key}`}
+                    onClick={() => handleMenuToggle(group.key)}
                     className={`inline-flex items-center gap-0.5 rounded-xl px-2 py-1 text-[12px] transition ${
                       isCanvasRoute
                         ? isActive ? styles.navButtonDarkActive : styles.navButtonDark
@@ -228,9 +260,8 @@ export function TopNavigation() {
 
                   {openMenu === group.key && (
                     <div
+                      id={`nav-menu-${group.key}`}
                       className={`${isCanvasRoute ? styles.navMenuDark : styles.navMenuLight} absolute left-0 top-full z-[200] mt-2 w-[208px] overflow-hidden rounded-2xl py-1.5`}
-                      onMouseEnter={() => handleMenuEnter(group.key)}
-                      onMouseLeave={handleMenuLeave}
                     >
                       {group.items.map((item) => {
                         const isCreate = item.href === '/create'
@@ -242,7 +273,10 @@ export function TopNavigation() {
                               href={item.href}
                               aria-current={active ? 'page' : undefined}
                               className={`${styles.navMenuItemLight} mx-1.5 my-1 flex items-center rounded-lg px-3 py-2 text-[12px]`}
-                              onClick={isCreate ? handleCreateClick : undefined}
+                              onClick={(event) => {
+                                setOpenMenu(null)
+                                if (isCreate) handleCreateClick(event)
+                              }}
                             >
                               <span className="flex w-full items-center justify-between gap-2">
                                 <span>{item.label}</span>
@@ -259,7 +293,10 @@ export function TopNavigation() {
                           <a
                             key={item.href}
                             href={item.href}
-                            onClick={isCreate ? handleCreateClick : undefined}
+                            onClick={(event) => {
+                              setOpenMenu(null)
+                              if (isCreate) handleCreateClick(event)
+                            }}
                             className={`${isCanvasRoute ? styles.navMenuItemDark : styles.navMenuItemLight} flex items-center gap-2 px-3.5 py-[7px] text-[12px] transition`}
                           >
                             {item.label}
@@ -365,11 +402,12 @@ export function TopNavigation() {
           {effectiveIsAuthenticated && effectiveUser ? (
             <div
               className="relative hidden md:block"
+              data-navigation-menu
               onMouseEnter={() => handleMenuEnter('user')}
               onMouseLeave={handleMenuLeave}
             >
               {/* Trigger */}
-              <button className={`flex items-center gap-2 rounded-xl px-2 py-1 transition ${isCanvasRoute ? 'border border-white/10 bg-white/[0.04] hover:border-white/20' : 'border border-white/10 bg-white/[0.04] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/10'}`}>
+              <button type="button" aria-expanded={openMenu === 'user'} className={`flex items-center gap-2 rounded-xl px-2 py-1 transition ${isCanvasRoute ? 'border border-white/10 bg-white/[0.04] hover:border-white/20' : 'border border-white/10 bg-white/[0.04] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/10'}`}>
                 <div className={`h-6 w-6 shrink-0 rounded-full text-center text-[11px] font-semibold leading-6 ${isCanvasRoute ? 'bg-white/[0.08] text-white' : 'bg-white/[0.08] text-white'}`}>
                   {getUserInitial(effectiveUser.displayName, effectiveUser.email)}
                 </div>
@@ -383,8 +421,6 @@ export function TopNavigation() {
               {openMenu === 'user' && (
                 <div
                   className={`${isCanvasRoute ? styles.navMenuDark : styles.navMenuLight} absolute right-0 top-full z-[200] mt-2 w-52 overflow-hidden rounded-2xl py-1.5`}
-                  onMouseEnter={() => handleMenuEnter('user')}
-                  onMouseLeave={handleMenuLeave}
                 >
                   {/* User identity header */}
                   <div className="px-3.5 pb-2 pt-2">

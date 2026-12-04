@@ -5,12 +5,9 @@ import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { Nav } from '@/components/layout/Nav'
 import { CommunitySectionHeader } from '@/components/community/CommunitySectionHeader'
+import { SHOWCASE_WORKS } from '@/lib/showcase/works'
 
-const MY_WORKS = [
-  { id:'w1', title:'《霓虹侦探》', sub:'商业悬疑短片', icon:'🎬', score:94, from:'#1f0508', accent:'#f43f5e', date:'今天' },
-  { id:'w2', title:'末日序章',     sub:'史诗动作剧本', icon:'🚀', score:97, from:'#0a1220', accent:'#60a5fa', date:'昨天' },
-  { id:'w3', title:'记忆残片',     sub:'艺术短片脚本', icon:'📜', score:88, from:'#0c0818', accent:'#818cf8', date:'3天前' },
-]
+const MY_WORKS = SHOWCASE_WORKS.filter((work) => 'score' in work)
 
 const MY_AGENTS = [
   { icon:'⚡', name:'我的商业编剧',  style:'爆款流', uses:47, status:'normal' },
@@ -118,7 +115,7 @@ export default function StudioPage() {
                       <p className="text-sm font-semibold text-white group-hover:text-city-accent-glow transition-colors">
                         {w.title}
                       </p>
-                      <p className="text-xs mt-0.5" style={{ color: w.accent }}>{w.sub}</p>
+                      <p className="text-xs mt-0.5" style={{ color: w.accent }}>{w.subtitle}</p>
                     </div>
                     <div className="text-right flex-shrink-0">
                       <p className="text-sm font-bold" style={{ color: w.accent }}>{w.score}</p>
