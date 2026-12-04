@@ -18,6 +18,8 @@ type NewProjectBody = {
   source?: string
 }
 
+const PROJECT_CREATION_TYPES = new Set(['blank', 'text', 'image', 'video', 'template'])
+
 function safeMessage(error: unknown) {
   return safeErrorMessage(error)
 }
@@ -69,6 +71,11 @@ export async function POST(request: NextRequest) {
   const workflowId = crypto.randomUUID()
   const title = body.title?.trim() || 'Untitled Project'
   const description = body.description?.trim() ?? ''
+  const projectType = body.projectType ?? 'blank'
+
+  if (!PROJECT_CREATION_TYPES.has(projectType)) {
+    return jsonError('VALIDATION_FAILED', '项目类型无效。', 400)
+  }
 
   try {
     console.time('[projects/new] insert project')
@@ -127,7 +134,7 @@ export async function POST(request: NextRequest) {
           'Main Canvas',
           1,
           NULL,
-          NULL,
+          jsonb_build_object('creationMode', ${projectType}),
           ${now},
           ${now}
         )
@@ -153,7 +160,7 @@ export async function POST(request: NextRequest) {
           'Main Canvas',
           1,
           NULL,
-          NULL,
+          jsonb_build_object('creationMode', ${projectType}),
           ${now},
           ${now}
         )
@@ -176,6 +183,7 @@ export async function POST(request: NextRequest) {
       workflow: {
         id: workflowId,
         projectId,
+        metadataJson: { creationMode: projectType },
       },
       redirectTo: `/create?projectId=${encodeURIComponent(projectId)}`,
     }, {
