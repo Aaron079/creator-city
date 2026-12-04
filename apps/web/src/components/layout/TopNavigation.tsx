@@ -9,6 +9,7 @@ import { clientLogout } from '@/lib/auth/client'
 import { useCurrentUser } from '@/lib/auth/use-current-user'
 import { clearUserScopedLocalState } from '@/lib/client-storage/clearUserLocalState'
 import { MagicBentoLink } from '@/components/layout/MagicBentoLink'
+import { CursorReactiveMark } from '@/components/ui/CursorReactiveMark'
 import styles from './nonCanvasShell.module.css'
 
 type NavItem = { label: string; href: string; badge?: string }
@@ -228,7 +229,7 @@ export function TopNavigation() {
                     }`}
                   >
                     {group.label}
-                    <span className={`text-[8px] ${isCanvasRoute ? 'text-white/25' : 'text-slate-400'}`}>▾</span>
+                    <CursorReactiveMark><span className={`text-[8px] ${isCanvasRoute ? 'text-white/25' : 'text-slate-400'}`}>▾</span></CursorReactiveMark>
                   </button>
 
                   {openMenu === group.key && (
@@ -302,7 +303,7 @@ export function TopNavigation() {
               onClick={() => setSearchOpen((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-xl px-2 py-1 text-[12px] transition ${isCanvasRoute ? 'border border-white/10 bg-white/[0.04] text-white/55 hover:border-white/20 hover:text-white' : 'border border-white/10 bg-white/[0.04] text-white/58 hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-white'}`}
             >
-              <span aria-hidden="true">⌕</span>
+              <CursorReactiveMark><span>⌕</span></CursorReactiveMark>
               <span className="hidden sm:inline">搜索</span>
             </button>
 
@@ -378,7 +379,7 @@ export function TopNavigation() {
               {/* Trigger */}
               <button className={`flex items-center gap-2 rounded-xl px-2 py-1 transition ${isCanvasRoute ? 'border border-white/10 bg-white/[0.04] hover:border-white/20' : 'border border-white/10 bg-white/[0.04] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/10'}`}>
                 <div className={`h-6 w-6 shrink-0 rounded-full text-center text-[11px] font-semibold leading-6 ${isCanvasRoute ? 'bg-white/[0.08] text-white' : 'bg-white/[0.08] text-white'}`}>
-                  {getUserInitial(effectiveUser.displayName, effectiveUser.email)}
+                  <CursorReactiveMark>{getUserInitial(effectiveUser.displayName, effectiveUser.email)}</CursorReactiveMark>
                 </div>
                 <div className={`max-w-[80px] truncate text-[12px] font-medium ${isCanvasRoute ? 'text-white' : 'text-white/86'}`}>
                   {getUserShortName(effectiveUser.displayName, effectiveUser.email)}

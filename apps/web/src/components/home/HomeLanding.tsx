@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import SoftAurora from './SoftAurora'
 import TextPressure from './TextPressure'
+import { CursorReactiveMark } from '@/components/ui/CursorReactiveMark'
 
 const primaryButton =
   'inline-flex h-14 items-center justify-center gap-2 rounded-[22px] bg-white px-8 text-[15px] font-semibold text-[#16121b] shadow-[0_18px_54px_rgba(255,255,255,0.18)] transition hover:-translate-y-0.5 hover:bg-white/92'
@@ -209,11 +210,11 @@ export function HomeLanding() {
               </p>
               <div className="mt-12 flex flex-wrap items-center justify-center gap-5">
                 <Link href="/create" onClick={handleCanvasEntry} className={primaryButton}>
-                  <Sparkles className="h-4 w-4" />
+                  <CursorReactiveMark><Sparkles className="h-4 w-4" /></CursorReactiveMark>
                   进入 AI Canvas
                 </Link>
                 <Link href="/account/providers" className={secondaryButton}>
-                  <Link2 className="h-4 w-4" />
+                  <CursorReactiveMark><Link2 className="h-4 w-4" /></CursorReactiveMark>
                   连接 BYOK
                 </Link>
               </div>
@@ -225,7 +226,7 @@ export function HomeLanding() {
             aria-label="Scroll to AI Canvas engine"
             className="absolute bottom-6 left-1/2 hidden h-12 w-12 -translate-x-1/2 items-center justify-center rounded-full border border-white/12 bg-white/[0.04] text-white/78 shadow-[0_18px_60px_rgba(236,34,164,0.22)] backdrop-blur transition hover:-translate-y-1 hover:border-white/28 lg:flex"
           >
-            <ArrowDown className="h-6 w-6" />
+            <CursorReactiveMark><ArrowDown className="h-6 w-6" /></CursorReactiveMark>
           </a>
         </div>
       </section>
@@ -245,11 +246,11 @@ export function HomeLanding() {
             </p>
             <div className="mt-9 flex flex-wrap items-center justify-center gap-4 lg:justify-start">
               <Link href="/create" onClick={handleCanvasEntry} className={primaryButton}>
-                <Sparkles className="h-4 w-4" />
+                <CursorReactiveMark><Sparkles className="h-4 w-4" /></CursorReactiveMark>
                 进入 AI Canvas
               </Link>
               <Link href="/assets" className={secondaryButton}>
-                <Grid2X2 className="h-4 w-4" />
+                <CursorReactiveMark><Grid2X2 className="h-4 w-4" /></CursorReactiveMark>
                 查看资产库
               </Link>
             </div>
@@ -280,18 +281,18 @@ export function HomeLanding() {
               className="absolute left-[16%] right-[16%] top-1/2 hidden h-px -translate-y-1/2 bg-gradient-to-r from-transparent via-fuchsia-200/50 to-transparent shadow-[0_0_28px_rgba(236,72,153,0.48)] md:block"
             />
             <TrustNode
-              icon={<Boxes className="h-8 w-8" />}
+              icon={<CursorReactiveMark><Boxes className="h-8 w-8" /></CursorReactiveMark>}
               title="Provenance"
               description="创作来源可追踪"
             />
             <TrustNode
-              icon={<FileText className="h-8 w-8" />}
+              icon={<CursorReactiveMark><FileText className="h-8 w-8" /></CursorReactiveMark>}
               title="License Inquiry"
               description="授权意向可协作"
               featured
             />
             <TrustNode
-              icon={<UserRound className="h-8 w-8" />}
+              icon={<CursorReactiveMark><UserRound className="h-8 w-8" /></CursorReactiveMark>}
               title="Creator Ownership"
               description="创作者权益可声明"
             />
@@ -299,11 +300,11 @@ export function HomeLanding() {
 
           <div className="mx-auto mt-14 flex max-w-3xl flex-wrap items-center justify-center gap-5">
             <Link href="/create" onClick={handleCanvasEntry} className={primaryButton}>
-              <Sparkles className="h-4 w-4" />
+              <CursorReactiveMark><Sparkles className="h-4 w-4" /></CursorReactiveMark>
               进入 AI Canvas
             </Link>
             <Link href="/marketplace" className={secondaryButton}>
-              <Grid2X2 className="h-4 w-4" />
+              <CursorReactiveMark><Grid2X2 className="h-4 w-4" /></CursorReactiveMark>
               查看创作者市场
             </Link>
           </div>
@@ -415,7 +416,7 @@ function HomeCapsuleNav({
     <nav className="absolute left-1/2 top-7 z-30 flex w-[min(92vw,1280px)] -translate-x-1/2 items-center justify-between gap-6 rounded-[24px] border border-white/[0.085] bg-white/[0.035] px-4 py-2 shadow-[0_18px_54px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.07)] backdrop-blur-2xl sm:px-5">
         <Link href="/" className="flex items-center gap-2.5 text-[20px] font-semibold tracking-[-0.03em] text-white">
           <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/12 bg-white/[0.032]">
-            <Sparkles className="h-4 w-4" />
+            <CursorReactiveMark><Sparkles className="h-4 w-4" /></CursorReactiveMark>
           </span>
           Creator City
         </Link>
