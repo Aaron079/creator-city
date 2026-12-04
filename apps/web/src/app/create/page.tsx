@@ -5946,6 +5946,12 @@ export default function CreatePage() {
   const workspaceAnchorRef = useRef<HTMLDivElement | null>(null)
   const workspaceScrollRef = useRef<HTMLDivElement | null>(null)
 
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('setup') === '1') {
+      setShowStartupPanels(true)
+    }
+  }, [])
+
   const dialogueLines = useAudioDeskStore((s) => s.dialogueLines)
   const voiceTakes = useAudioDeskStore((s) => s.voiceTakes)
   const lipSyncJobs = useAudioDeskStore((s) => s.lipSyncJobs)

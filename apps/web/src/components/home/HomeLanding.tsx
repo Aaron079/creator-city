@@ -39,8 +39,7 @@ export function HomeLanding() {
 
   const enterStudio = useCallback((event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault()
-    // /api/projects/ensure chooses the current user's project when the canvas boots.
-    router.push('/create')
+    router.push('/projects?new=1')
   }, [router])
 
   const openNavMenu = (key: string) => {
@@ -124,7 +123,7 @@ export function HomeLanding() {
           <h1 className="max-w-[760px] text-[clamp(34px,4.1vw,60px)] font-medium leading-[1.12] tracking-[-0.055em] text-[var(--cc-ink)]">从一个创意，走到完整成片。</h1>
           <p className="mt-4 max-w-[640px] text-[15px] leading-7 text-[var(--cc-muted)] sm:text-[17px]">让企划、镜头、素材、审片与交付，沿着同一条创作脉络向前。</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Link href="/create" onClick={enterStudio} className="inline-flex min-h-12 items-center gap-2 rounded-md bg-[var(--cc-blue)] px-6 text-[14px] font-semibold text-white transition-colors duration-150 hover:bg-[#1e49bc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)]">开始一个项目 <ArrowRight className="h-4 w-4" /></Link>
+            <Link href="/projects?new=1" onClick={enterStudio} className="inline-flex min-h-12 items-center gap-2 rounded-md bg-[var(--cc-blue)] px-6 text-[14px] font-semibold text-white transition-colors duration-150 hover:bg-[#1e49bc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)]">开始一个项目 <ArrowRight className="h-4 w-4" /></Link>
             <Link href="/showcase" className="inline-flex min-h-12 items-center gap-2 rounded-md border border-[var(--cc-ink)] bg-white px-6 text-[14px] font-semibold text-[var(--cc-ink)] transition-colors duration-150 hover:border-[var(--cc-blue)] hover:text-[var(--cc-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)]">浏览作品示例</Link>
           </div>
         </div>

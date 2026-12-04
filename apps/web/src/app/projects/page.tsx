@@ -307,7 +307,8 @@ export default function ProjectsPage() {
   useEffect(() => {
     if (authStatus === 'loading') return
     if (authStatus === 'unauthenticated') {
-      router.replace('/auth/login?next=/projects')
+      const next = `${window.location.pathname}${window.location.search}`
+      router.replace(`/auth/login?next=${encodeURIComponent(next)}`)
       return
     }
 
@@ -323,7 +324,8 @@ export default function ProjectsPage() {
         })
         const data = await readJson<{ projects?: ProjectListItem[]; message?: string }>(response)
         if (response.status === 401) {
-          router.replace('/auth/login?next=/projects')
+          const next = `${window.location.pathname}${window.location.search}`
+          router.replace(`/auth/login?next=${encodeURIComponent(next)}`)
           return
         }
         if (!response.ok) throw new Error(data.message ?? '加载项目失败。')

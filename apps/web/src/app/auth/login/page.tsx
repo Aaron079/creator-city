@@ -13,7 +13,7 @@ function LoginForm() {
   const next = searchParams.get('next') ?? '/create'
   const returnHint = next === '/create'
     ? '登录后将返回创作工作区，继续开始你的项目。'
-    : next === '/projects'
+    : next === '/projects' || next === '/projects?new=1'
       ? '登录后将进入项目中心，查看和管理你的项目。'
       : null
   const { setAuth } = useAuthStore()

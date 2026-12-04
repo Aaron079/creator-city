@@ -88,7 +88,10 @@ export function NewProjectDialog({
       // storage might be blocked in incognito; explicit URL still opens the project.
     }
 
-    const dest = redirectTo ?? `/create?projectId=${encodeURIComponent(projectId)}`
+    const projectUrl = redirectTo ?? `/create?projectId=${encodeURIComponent(projectId)}`
+    const dest = projectType === 'template'
+      ? `${projectUrl}${projectUrl.includes('?') ? '&' : '?'}setup=1`
+      : projectUrl
     onOpenChange(false)
     router.push(dest)
 
