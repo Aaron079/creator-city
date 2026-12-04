@@ -10,7 +10,7 @@ export function CursorReactiveMark({ children }: { children: ReactNode }) {
     if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
     const mark = markRef.current
-    const control = mark?.closest('a, button')
+    const control = mark?.closest('a, button') ?? mark?.parentElement
     if (!mark || !control) return
 
     const rect = control.getBoundingClientRect()
