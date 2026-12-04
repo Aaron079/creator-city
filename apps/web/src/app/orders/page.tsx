@@ -477,7 +477,7 @@ export default function OrdersPage() {
   }, {})
 
   return (
-    <main className="min-h-screen" style={{ background: '#050810', color: '#f9fafb' }}>
+    <main className="min-h-screen" style={{ background: 'var(--cc-paper)', color: 'var(--cc-ink)' }}>
       <Nav />
 
       <div className="pt-14">

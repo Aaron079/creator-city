@@ -252,7 +252,7 @@ export default function AssetsPage() {
   const chromaItems = displayed.map(toChromaItem)
 
   return (
-    <div style={{ minHeight: '100vh', background: '#0b0710', color: '#f8f5ff', fontFamily: 'system-ui,-apple-system,BlinkMacSystemFont,sans-serif', overflowX: 'hidden' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--cc-paper)', color: 'var(--cc-ink)', fontFamily: 'system-ui,-apple-system,BlinkMacSystemFont,sans-serif', overflowX: 'hidden' }}>
       <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', background: 'radial-gradient(circle at 18% 12%, rgba(236,72,153,0.18), transparent 24%), radial-gradient(circle at 78% 8%, rgba(79,70,229,0.20), transparent 28%), radial-gradient(circle at 50% 92%, rgba(20,184,166,0.14), transparent 30%), linear-gradient(180deg, #120d19 0%, #08060b 48%, #050407 100%)' }} />
 
       <header style={{ position: 'sticky', top: 0, zIndex: 20, display: 'flex', alignItems: 'center', gap: 14, padding: '0 32px', height: 66, background: 'rgba(10,7,14,0.72)', backdropFilter: 'blur(22px)', WebkitBackdropFilter: 'blur(22px)', borderBottom: '1px solid rgba(255,255,255,0.10)' }}>

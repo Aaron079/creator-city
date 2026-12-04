@@ -12,7 +12,7 @@ import { MarketPreviewNotice } from '../market-preview/MarketPreviewNotice'
 
 const card: React.CSSProperties = {
   background: '#111117',
-  border: '1px solid #1e1e24',
+  border: '1px solid var(--cc-line)',
   borderRadius: '14px',
 }
 
@@ -67,8 +67,8 @@ export default function DemandBoardPreviewPage() {
     <div
       style={{
         minHeight: '100vh',
-        background: '#09090b',
-        color: '#a1a1aa',
+        background: 'var(--cc-paper)',
+        color: 'var(--cc-ink)',
         fontFamily: 'system-ui, -apple-system, sans-serif',
         padding: '0 0 6rem',
       }}
@@ -76,8 +76,8 @@ export default function DemandBoardPreviewPage() {
       {/* ── Hero ── */}
       <div
         style={{
-          background: 'linear-gradient(180deg, #0d1422 0%, #09090b 100%)',
-          borderBottom: '1px solid #1e1e24',
+          background: 'linear-gradient(180deg, #ffffff 0%, var(--cc-paper) 100%)',
+          borderBottom: '1px solid var(--cc-line)',
           padding: '2.5rem 1.5rem 4.5rem',
           textAlign: 'center',
         }}
@@ -167,7 +167,7 @@ export default function DemandBoardPreviewPage() {
               alignItems: 'center',
               padding: '0.625rem 1.5rem',
               background: 'transparent',
-              color: '#a1a1aa',
+              color: 'var(--cc-ink)',
               border: '1px solid #27272a',
               borderRadius: '8px',
               fontSize: '0.875rem',
@@ -203,8 +203,8 @@ export default function DemandBoardPreviewPage() {
                 gridTemplateColumns: '1fr 1fr',
                 gap: '0',
                 padding: '0.625rem 1.25rem',
-                borderBottom: '1px solid #1e1e24',
-                background: '#0d0d12',
+                borderBottom: '1px solid var(--cc-line)',
+                background: '#ffffff',
               }}
             >
               <span style={{ fontSize: '10px', fontWeight: 700, color: '#52525b', letterSpacing: '0.08em', textTransform: 'uppercase' }}>字段</span>
@@ -364,7 +364,7 @@ export default function DemandBoardPreviewPage() {
                           key={r}
                           style={{
                             fontSize: '10px',
-                            color: '#a1a1aa',
+                            color: 'var(--cc-ink)',
                             background: '#1e1e2a',
                             border: '1px solid #27272a',
                             borderRadius: '6px',
@@ -457,9 +457,9 @@ export default function DemandBoardPreviewPage() {
                       key={val}
                       style={{
                         fontSize: '11px',
-                        color: '#a1a1aa',
+                        color: 'var(--cc-ink)',
                         background: '#111117',
-                        border: '1px solid #1e1e24',
+                        border: '1px solid var(--cc-line)',
                         borderRadius: '7px',
                         padding: '3px 10px',
                       }}
@@ -491,7 +491,7 @@ export default function DemandBoardPreviewPage() {
         {/* Footer */}
         <div
           style={{
-            borderTop: '1px solid #1e1e24',
+            borderTop: '1px solid var(--cc-line)',
             paddingTop: '1.25rem',
             textAlign: 'center',
             fontSize: '11px',

@@ -15,7 +15,7 @@ import { MarketPreviewNotice } from '../market-preview/MarketPreviewNotice'
 
 const card: CSSProperties = {
   background: '#111117',
-  border: '1px solid #1e1e24',
+  border: '1px solid var(--cc-line)',
   borderRadius: '14px',
 }
 
@@ -43,8 +43,8 @@ export default function CreatorProfilePreviewPage() {
     <div
       style={{
         minHeight: '100vh',
-        background: '#09090b',
-        color: '#a1a1aa',
+        background: 'var(--cc-paper)',
+        color: 'var(--cc-ink)',
         fontFamily: 'system-ui, -apple-system, sans-serif',
         padding: '0 0 6rem',
       }}
@@ -52,8 +52,8 @@ export default function CreatorProfilePreviewPage() {
       {/* ── Hero ── */}
       <div
         style={{
-          background: 'linear-gradient(180deg, #0d1422 0%, #09090b 100%)',
-          borderBottom: '1px solid #1e1e24',
+          background: 'linear-gradient(180deg, #ffffff 0%, var(--cc-paper) 100%)',
+          borderBottom: '1px solid var(--cc-line)',
           padding: '2rem 1.5rem 3rem',
         }}
       >
@@ -192,7 +192,7 @@ export default function CreatorProfilePreviewPage() {
               flexWrap: 'wrap',
               marginBottom: '1.75rem',
               paddingBottom: '1.75rem',
-              borderBottom: '1px solid #1e1e24',
+              borderBottom: '1px solid var(--cc-line)',
             }}
           >
             {PROFILE_STATS.map((stat) => (
@@ -241,7 +241,7 @@ export default function CreatorProfilePreviewPage() {
                 alignItems: 'center',
                 padding: '0.6rem 1.4rem',
                 background: 'transparent',
-                color: '#a1a1aa',
+                color: 'var(--cc-ink)',
                 border: '1px solid #27272a',
                 borderRadius: '8px',
                 fontSize: '0.875rem',
@@ -280,7 +280,7 @@ export default function CreatorProfilePreviewPage() {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    borderBottom: '1px solid #1e1e24',
+                    borderBottom: '1px solid var(--cc-line)',
                     position: 'relative',
                   }}
                 >
@@ -291,7 +291,7 @@ export default function CreatorProfilePreviewPage() {
                       bottom: '8px',
                       right: '8px',
                       fontSize: '10px',
-                      color: '#a1a1aa',
+                      color: 'var(--cc-ink)',
                       background: '#09090b90',
                       borderRadius: '4px',
                       padding: '1px 6px',
@@ -526,7 +526,7 @@ export default function CreatorProfilePreviewPage() {
           <div
             style={{
               background: '#111117',
-              border: '1px solid #1e1e24',
+              border: '1px solid var(--cc-line)',
               borderLeft: '3px solid #52525b',
               borderRadius: '8px',
               padding: '0.75rem 1rem',
@@ -621,7 +621,7 @@ export default function CreatorProfilePreviewPage() {
         {/* Footer */}
         <div
           style={{
-            borderTop: '1px solid #1e1e24',
+            borderTop: '1px solid var(--cc-line)',
             paddingTop: '1.25rem',
             textAlign: 'center',
             fontSize: '11px',

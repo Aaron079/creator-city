@@ -12,7 +12,7 @@ import { MarketPreviewNotice } from '../market-preview/MarketPreviewNotice'
 
 const card: React.CSSProperties = {
   background: '#111117',
-  border: '1px solid #1e1e24',
+  border: '1px solid var(--cc-line)',
   borderRadius: '14px',
 }
 
@@ -61,8 +61,8 @@ export default function ProposalFlowPreviewPage() {
     <div
       style={{
         minHeight: '100vh',
-        background: '#09090b',
-        color: '#a1a1aa',
+        background: 'var(--cc-paper)',
+        color: 'var(--cc-ink)',
         fontFamily: 'system-ui, -apple-system, sans-serif',
         padding: '0 0 6rem',
       }}
@@ -70,8 +70,8 @@ export default function ProposalFlowPreviewPage() {
       {/* ── Hero ── */}
       <div
         style={{
-          background: 'linear-gradient(180deg, #0d1422 0%, #09090b 100%)',
-          borderBottom: '1px solid #1e1e24',
+          background: 'linear-gradient(180deg, #ffffff 0%, var(--cc-paper) 100%)',
+          borderBottom: '1px solid var(--cc-line)',
           padding: '2.5rem 1.5rem 4.5rem',
           textAlign: 'center',
         }}
@@ -161,7 +161,7 @@ export default function ProposalFlowPreviewPage() {
               alignItems: 'center',
               padding: '0.625rem 1.5rem',
               background: 'transparent',
-              color: '#a1a1aa',
+              color: 'var(--cc-ink)',
               border: '1px solid #27272a',
               borderRadius: '8px',
               fontSize: '0.875rem',
@@ -196,8 +196,8 @@ export default function ProposalFlowPreviewPage() {
                 display: 'grid',
                 gridTemplateColumns: '1fr 1fr',
                 padding: '0.625rem 1.25rem',
-                borderBottom: '1px solid #1e1e24',
-                background: '#0d0d12',
+                borderBottom: '1px solid var(--cc-line)',
+                background: '#ffffff',
               }}
             >
               <span style={{ fontSize: '10px', fontWeight: 700, color: '#52525b', letterSpacing: '0.08em', textTransform: 'uppercase' }}>字段</span>
@@ -317,14 +317,14 @@ export default function ProposalFlowPreviewPage() {
                     padding: '0.75rem',
                     background: 'rgba(255,255,255,0.03)',
                     borderRadius: '8px',
-                    border: '1px solid #1e1e24',
+                    border: '1px solid var(--cc-line)',
                   }}
                 >
                   <div style={{ textAlign: 'center' }}>
                     <div style={{ fontSize: '10px', color: '#52525b', marginBottom: '2px' }}>周期</div>
                     <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#d4d4d8' }}>{tier.deliveryDays}天</div>
                   </div>
-                  <div style={{ textAlign: 'center', borderLeft: '1px solid #1e1e24', borderRight: '1px solid #1e1e24' }}>
+                  <div style={{ textAlign: 'center', borderLeft: '1px solid var(--cc-line)', borderRight: '1px solid var(--cc-line)' }}>
                     <div style={{ fontSize: '10px', color: '#52525b', marginBottom: '2px' }}>修改</div>
                     <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#d4d4d8' }}>{tier.modificationRounds}轮</div>
                   </div>
@@ -339,7 +339,7 @@ export default function ProposalFlowPreviewPage() {
                   <div style={{ fontSize: '10px', color: '#52525b', marginBottom: '6px' }}>交付物</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                     {tier.deliverables.map((d) => (
-                      <div key={d} style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', fontSize: '0.75rem', color: '#a1a1aa', lineHeight: 1.5 }}>
+                      <div key={d} style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', fontSize: '0.75rem', color: 'var(--cc-ink)', lineHeight: 1.5 }}>
                         <span style={{ color: '#d97706', flexShrink: 0, marginTop: '1px' }}>✓</span>
                         {d}
                       </div>
@@ -354,7 +354,7 @@ export default function ProposalFlowPreviewPage() {
                     color: '#71717a',
                     padding: '0.4rem 0.625rem',
                     background: 'rgba(255,255,255,0.03)',
-                    border: '1px solid #1e1e24',
+                    border: '1px solid var(--cc-line)',
                     borderRadius: '6px',
                   }}
                 >
@@ -449,7 +449,7 @@ export default function ProposalFlowPreviewPage() {
         {/* Footer */}
         <div
           style={{
-            borderTop: '1px solid #1e1e24',
+            borderTop: '1px solid var(--cc-line)',
             paddingTop: '1.25rem',
             textAlign: 'center',
             fontSize: '11px',

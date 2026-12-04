@@ -177,8 +177,8 @@ export default function ProvidersPage() {
     <div
       style={{
         minHeight: '100vh',
-        background: '#0a0a0f',
-        color: '#e8e8f0',
+        background: 'var(--cc-paper)',
+        color: 'var(--cc-ink)',
         fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >

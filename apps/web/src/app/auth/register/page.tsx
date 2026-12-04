@@ -45,7 +45,7 @@ function RegisterForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#080c14] px-4 py-12">
+    <div className="min-h-screen flex items-center justify-center bg-[var(--cc-paper)] px-4 py-12">
       <div className="w-full max-w-md space-y-8">
         <div className="text-center">
           <Link href="/" className="text-2xl font-bold tracking-tight text-white">Creator City</Link>

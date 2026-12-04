@@ -327,7 +327,7 @@ export default function ProjectOverviewPage() {
   return (
     <div style={{
       minHeight: '100vh',
-      background: '#0a0a0f',
+      background: 'var(--cc-paper)',
       color: '#fff',
       fontFamily: 'system-ui,-apple-system,sans-serif',
     }}>

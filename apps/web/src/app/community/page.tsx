@@ -48,7 +48,7 @@ const DISTRICTS = [
 
 export default function CommunityPage() {
   return (
-    <div className="min-h-screen" style={{ background: '#080a10', color: '#fff' }}>
+    <div className="min-h-screen" style={{ background: 'var(--cc-paper)', color: 'var(--cc-ink)' }}>
       <TopNavigation />
 
       <main

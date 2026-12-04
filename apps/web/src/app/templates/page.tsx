@@ -5,7 +5,7 @@ import { PUBLIC_TEMPLATE_COUNT } from '@/lib/templates/public-template-catalog'
 
 export default function TemplatesPage() {
   return (
-    <div className="min-h-screen bg-[#050505] text-white">
+    <div className="min-h-screen bg-[var(--cc-paper)] text-[var(--cc-ink)]">
       <TopNavigation />
 
       <main className="mx-auto max-w-7xl px-5 pb-16 pt-24 sm:px-6">

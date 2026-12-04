@@ -63,7 +63,7 @@ const QUICK_LINKS = [
 
 export default function SettingsPage() {
   return (
-    <div style={{ minHeight: '100vh', background: '#050505', color: '#fff' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--cc-paper)', color: 'var(--cc-ink)' }}>
       <TopNavigation />
 
       <main style={{ maxWidth: 900, margin: '0 auto', padding: '96px 24px 80px' }}>

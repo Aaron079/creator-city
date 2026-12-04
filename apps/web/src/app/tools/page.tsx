@@ -8,7 +8,7 @@ export default async function ToolsPage() {
 
   if (!user || !canAccess) {
     return (
-      <div className="min-h-screen bg-[#050505] text-white">
+      <div className="min-h-screen bg-[var(--cc-paper)] text-[var(--cc-ink)]">
         <TopNavigation />
         <main className="mx-auto max-w-2xl px-6 pt-28">
           <section className="rounded-lg border border-white/10 bg-white/[0.03] p-8">
@@ -23,7 +23,7 @@ export default async function ToolsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white">
+    <div className="min-h-screen bg-[var(--cc-paper)] text-[var(--cc-ink)]">
       <TopNavigation />
 
       <main className="mx-auto max-w-7xl px-6 pb-16 pt-24">

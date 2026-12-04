@@ -22,7 +22,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.className} bg-city-bg text-white`}>
+      <body className={`${inter.className} bg-[var(--cc-paper)] text-[var(--cc-ink)]`}>
         <FeedbackProvider>
           <AuthProvider>
             <PageTransition>{children}</PageTransition>

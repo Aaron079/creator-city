@@ -27,7 +27,7 @@ export default function StudioPage() {
   const [tab, setTab] = useState('作品')
 
   return (
-    <main className="min-h-screen bg-city-bg">
+    <main className="min-h-screen bg-[var(--cc-paper)]">
       <Nav />
 
       <div className="pt-14">

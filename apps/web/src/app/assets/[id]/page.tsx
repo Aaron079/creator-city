@@ -1645,7 +1645,7 @@ export default function AssetDetailPage() {
   const marketplaceIntentData = asset ? getMarketplaceIntent(asset.metadataJson) : null
 
   return (
-    <div style={{ minHeight: '100vh', background: '#0a0a0f', color: '#e8e8f0', fontFamily: 'system-ui,-apple-system,sans-serif' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--cc-paper)', color: 'var(--cc-ink)', fontFamily: 'system-ui,-apple-system,sans-serif' }}>
       {/* Header */}
       <header style={{ position: 'sticky', top: 0, zIndex: 10, display: 'flex', alignItems: 'center', gap: '12px', padding: '0 24px', height: '56px', background: 'rgba(10,10,15,0.92)', backdropFilter: 'blur(20px)', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
         <button

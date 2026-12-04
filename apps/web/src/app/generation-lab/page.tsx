@@ -241,7 +241,7 @@ export default function GenerationLabPage() {
   // ── Render ──────────────────────────────────────────────────────────────
   if (!isAuthenticated) {
     return (
-      <div style={{ minHeight: '100vh', background: '#080c14', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{ minHeight: '100vh', background: 'var(--cc-paper)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 14 }}>跳转到登录页…</p>
       </div>
     )
@@ -251,7 +251,7 @@ export default function GenerationLabPage() {
   const isVideo = generatingType === 'video' || Boolean(result?.resultVideoUrl)
 
   return (
-    <div style={{ minHeight: '100vh', background: '#080c14', color: '#fff', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--cc-paper)', color: 'var(--cc-ink)', fontFamily: 'system-ui, sans-serif' }}>
       {/* Header */}
       <div style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', padding: '14px 24px', display: 'flex', alignItems: 'center', gap: 16 }}>
         <Link href="/" style={{ color: 'rgba(255,255,255,0.4)', fontSize: 13, textDecoration: 'none' }}>← Creator City</Link>

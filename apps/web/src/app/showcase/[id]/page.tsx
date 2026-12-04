@@ -13,7 +13,7 @@ export default function ShowcaseDetailPage({ params }: { params: { id: string } 
   if (!work) notFound()
 
   return (
-    <main className="min-h-screen bg-city-bg text-white">
+    <main className="min-h-screen bg-[var(--cc-paper)] text-[var(--cc-ink)]">
       <Nav />
       <section className="relative isolate overflow-hidden border-b border-white/[0.06] px-6 pb-16 pt-32 md:pb-24">
         <div

@@ -1438,7 +1438,7 @@ export default function JobsPage() {
     : null
 
   return (
-    <main className="min-h-screen bg-city-bg">
+    <main className="min-h-screen bg-[var(--cc-paper)]">
       <Nav />
 
       <div className="pt-14">

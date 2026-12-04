@@ -11,7 +11,7 @@ export const metadata = {
 
 export default function HelpPage() {
   return (
-    <div style={{ minHeight: '100vh', background: '#0a0a0b', color: '#fff' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--cc-paper)', color: 'var(--cc-ink)' }}>
       <div style={{ maxWidth: 900, margin: '0 auto', padding: '16px 16px 0' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
           <Link

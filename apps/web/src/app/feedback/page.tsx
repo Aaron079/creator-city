@@ -27,7 +27,7 @@ const CATEGORIES = [
 
 export default function FeedbackPage() {
   return (
-    <div className="min-h-screen" style={{ background: '#0a0a0b', color: '#fff' }}>
+    <div className="min-h-screen" style={{ background: 'var(--cc-paper)', color: 'var(--cc-ink)' }}>
       <div className="mx-auto max-w-2xl px-4 py-10 pb-20">
 
         {/* Nav */}

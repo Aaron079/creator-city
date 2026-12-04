@@ -107,7 +107,7 @@ export default function CaseDetailPage() {
   const clientName   = c.clientName   ?? '— 匿名客户'
 
   return (
-    <main className="min-h-screen" style={{ background: '#050810', color: '#f9fafb' }}>
+    <main className="min-h-screen" style={{ background: 'var(--cc-paper)', color: 'var(--cc-ink)' }}>
       <Nav />
 
       {/* ── Hero ─────────────────────────────────────────────────────────── */}

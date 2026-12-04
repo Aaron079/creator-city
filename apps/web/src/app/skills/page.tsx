@@ -112,7 +112,7 @@ export default function SkillsPage() {
   const visibleTools = filterTier === 'all' ? tools : tools.filter((t) => t.tier === filterTier)
 
   return (
-    <div className="min-h-screen bg-gray-950 text-gray-100 p-6">
+    <div className="min-h-screen bg-[var(--cc-paper)] text-[var(--cc-ink)] p-6">
       <div className="max-w-6xl mx-auto">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-white">开源工具注册表</h1>

@@ -4,7 +4,7 @@ import { SHOWCASE_WORKS } from '@/lib/showcase/works'
 
 export default function ShowcasePage() {
   return (
-    <main className="min-h-screen bg-city-bg text-white">
+    <main className="min-h-screen bg-[var(--cc-paper)] text-[var(--cc-ink)]">
       <Nav />
       <section className="mx-auto max-w-6xl px-6 pb-20 pt-28">
         <p className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-city-accent-glow">Creator City · Showcase</p>
