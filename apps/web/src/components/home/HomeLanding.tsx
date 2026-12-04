@@ -125,7 +125,7 @@ export function HomeLanding() {
           <p className="mt-4 max-w-[640px] text-[15px] leading-7 text-[var(--cc-muted)] sm:text-[17px]">让企划、镜头、素材、审片与交付，沿着同一条创作脉络向前。</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="/create" onClick={enterStudio} className="inline-flex min-h-12 items-center gap-2 rounded-md bg-[var(--cc-blue)] px-6 text-[14px] font-semibold text-white transition-colors duration-150 hover:bg-[#1e49bc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)]">开始一个项目 <ArrowRight className="h-4 w-4" /></Link>
-            <Link href="/projects" className="inline-flex min-h-12 items-center gap-2 rounded-md border border-[var(--cc-ink)] bg-white px-6 text-[14px] font-semibold text-[var(--cc-ink)] transition-colors duration-150 hover:border-[var(--cc-blue)] hover:text-[var(--cc-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)]">探索工作室</Link>
+            <Link href="/showcase" className="inline-flex min-h-12 items-center gap-2 rounded-md border border-[var(--cc-ink)] bg-white px-6 text-[14px] font-semibold text-[var(--cc-ink)] transition-colors duration-150 hover:border-[var(--cc-blue)] hover:text-[var(--cc-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)]">浏览作品示例</Link>
           </div>
         </div>
         <div className="relative -mx-10 mt-4 h-[300px] overflow-hidden before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-[12%] before:backdrop-blur-md before:[mask-image:linear-gradient(to_right,black,transparent)] before:content-[''] after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-[12%] after:backdrop-blur-md after:[mask-image:linear-gradient(to_left,black,transparent)] after:content-[''] sm:-mx-12 sm:h-[390px] lg:-mx-16 lg:mt-1 lg:h-[min(56vh,520px)]">
@@ -144,12 +144,34 @@ export function HomeLanding() {
         </div>
       </section>
 
-      <section className="mx-auto grid max-w-[1480px] gap-8 px-6 py-16 sm:px-10 sm:py-24 md:grid-cols-[0.7fr_1.3fr]">
-        <div><p className="text-[11px] font-semibold uppercase tracking-[0.17em] text-[var(--cc-blue)]">作品的完整脉络</p><h2 className="mt-4 max-w-[440px] text-[36px] font-semibold leading-tight tracking-[-0.055em] sm:text-[48px]">让创作过程，也成为作品的一部分。</h2></div>
-        <div className="grid gap-5 border-t border-[var(--cc-line)] pt-6 sm:grid-cols-3 md:pt-8">
-          <div><p className="text-[13px] font-semibold">来源可追踪</p><p className="mt-2 text-[13px] leading-6 text-[var(--cc-muted)]">素材来源与生成过程留在项目里。</p></div>
-          <div><p className="text-[13px] font-semibold">授权可协作</p><p className="mt-2 text-[13px] leading-6 text-[var(--cc-muted)]">把权利范围和合作意向清楚交接。</p></div>
-          <div><p className="text-[13px] font-semibold">交付可审阅</p><p className="mt-2 text-[13px] leading-6 text-[var(--cc-muted)]">按版本观看、批注和确认作品。</p></div>
+      <section className="mx-auto max-w-[1480px] px-6 py-16 sm:px-10 sm:py-24">
+        <div className="grid gap-8 md:grid-cols-[0.7fr_1.3fr] md:items-end">
+          <div><p className="text-[11px] font-semibold uppercase tracking-[0.17em] text-[var(--cc-blue)]">从项目到交付</p><h2 className="mt-4 max-w-[440px] text-[36px] font-semibold leading-tight tracking-[-0.055em] sm:text-[48px]">让创作过程，也成为作品的一部分。</h2></div>
+          <p className="max-w-[520px] text-[14px] leading-7 text-[var(--cc-muted)] md:justify-self-end">项目资料、版本审阅、来源与授权记录，都沿着同一条制作脉络清晰交接。</p>
+        </div>
+        <div aria-label="项目协作界面预览" className="mt-10 overflow-hidden rounded-2xl border border-[var(--cc-line)] bg-white shadow-[0_24px_70px_rgba(20,30,45,0.08)]">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--cc-line)] px-5 py-4 sm:px-7">
+            <div className="flex items-center gap-3"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#e9eefb] text-[var(--cc-blue)]">✳</span><div><p className="text-[13px] font-semibold">《雨夜来信》</p><p className="mt-0.5 text-[11px] text-[var(--cc-muted)]">品牌短片 · 项目工作区</p></div></div>
+            <div className="flex items-center gap-2 text-[11px]"><span className="rounded-full bg-[#f5f0e3] px-2.5 py-1 font-medium text-[#87671f]">审片中</span><span className="hidden text-[var(--cc-muted)] sm:inline">版本 03 · 更新于 14:32</span></div>
+          </div>
+          <div className="grid lg:grid-cols-[1.55fr_0.85fr]">
+            <div className="p-5 sm:p-7">
+              <div className="flex items-center justify-between gap-3"><div className="flex gap-5 text-[12px]"><span className="border-b-2 border-[var(--cc-blue)] pb-3 font-semibold text-[var(--cc-ink)]">审片</span><span className="pb-3 text-[var(--cc-muted)]">镜头表</span><span className="pb-3 text-[var(--cc-muted)]">项目资料</span></div><span className="text-[11px] text-[var(--cc-muted)]">01:24 / 02:16</span></div>
+              <div className="relative mt-4 flex aspect-[16/7] items-end overflow-hidden rounded-xl border border-[#dce2e9] bg-[radial-gradient(ellipse_at_72%_32%,rgba(236,199,158,0.85),transparent_23%),linear-gradient(155deg,#d6dce1_0%,#7e8d9b_47%,#34404d_48%,#1e2935_100%)] p-4 sm:p-6">
+                <div className="absolute inset-x-0 bottom-0 h-[46%] bg-gradient-to-t from-[#111a24]/75 to-transparent" />
+                <div className="relative flex items-center gap-3 text-white"><span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/70 text-sm">▶</span><div><p className="text-[12px] font-medium">镜头 08 · 雨夜街口</p><p className="mt-0.5 text-[10px] text-white/75">导演审阅版本</p></div></div>
+              </div>
+              <div className="mt-4 flex h-10 items-center gap-1.5 rounded-lg bg-[#f2f4f6] px-2" aria-hidden="true"><span className="h-5 w-[17%] rounded-sm bg-[#a8b9ce]"/><span className="h-5 w-[26%] rounded-sm bg-[#7d91a9]"/><span className="h-5 w-[20%] rounded-sm bg-[#d6b99e]"/><span className="h-5 w-[25%] rounded-sm bg-[#8a9aab]"/><span className="h-5 flex-1 rounded-sm bg-[#c8d0d8]"/></div>
+            </div>
+            <aside className="border-t border-[var(--cc-line)] bg-[#fafbfc] p-5 sm:p-7 lg:border-l lg:border-t-0">
+              <div className="flex items-center justify-between"><p className="text-[12px] font-semibold">审片批注</p><span className="text-[11px] text-[var(--cc-muted)]">3 条</span></div>
+              <div className="mt-5 space-y-4">
+                <div className="border-l-2 border-[var(--cc-blue)] pl-3"><p className="text-[11px] font-semibold text-[var(--cc-blue)]">01:24 · 镜头 08</p><p className="mt-1.5 text-[12px] leading-5 text-[var(--cc-ink)]">人物入画可以再晚半拍，留一点情绪停顿。</p><p className="mt-1.5 text-[10px] text-[var(--cc-muted)]">林导 · 14:18</p></div>
+                <div className="border-l-2 border-[#d8dde3] pl-3"><p className="text-[11px] font-semibold text-[var(--cc-muted)]">02:03 · 镜头 12</p><p className="mt-1.5 text-[12px] leading-5 text-[var(--cc-ink)]">音乐授权范围已补充到项目资料。</p><p className="mt-1.5 text-[10px] text-[var(--cc-muted)]">制片组 · 13:52</p></div>
+              </div>
+              <div className="mt-6 grid grid-cols-2 gap-2 border-t border-[var(--cc-line)] pt-4 text-[10px]"><span className="rounded-lg border border-[var(--cc-line)] bg-white px-2.5 py-2 text-[var(--cc-muted)]">来源记录 <strong className="ml-1 font-semibold text-[#2e7d5b]">已登记</strong></span><span className="rounded-lg border border-[var(--cc-line)] bg-white px-2.5 py-2 text-[var(--cc-muted)]">交付包 <strong className="ml-1 font-semibold text-[var(--cc-ink)]">v03</strong></span></div>
+            </aside>
+          </div>
         </div>
       </section>
 

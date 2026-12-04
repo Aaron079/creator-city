@@ -64,42 +64,44 @@ function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--cc-paper)] px-4">
+    <div className="flex min-h-screen items-center justify-center bg-[var(--cc-paper)] px-4 py-12">
       <div className="w-full max-w-md space-y-8">
         <div className="text-center">
-          <Link href="/" className="text-2xl font-bold tracking-tight text-white">Creator City</Link>
-          <p className="text-white/50 mt-2 text-sm">登录账号</p>
+          <Link href="/" className="text-2xl font-semibold tracking-tight text-[var(--cc-ink)]">Creator City</Link>
+          <p className="mt-2 text-sm text-[var(--cc-muted)]">登录账号</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-5 rounded-2xl border border-[var(--cc-line)] bg-white p-6 shadow-[0_18px_55px_rgba(20,30,45,0.07)] sm:p-8">
           {error && (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-sm px-4 py-3">
+            <div role="alert" className="rounded-xl border border-[#f1c9c5] bg-[#fff5f4] px-4 py-3 text-sm text-[#b42318]">
               {error}
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-medium text-white/60 mb-1.5 uppercase tracking-wider">邮箱</label>
+            <label htmlFor="login-email" className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-[var(--cc-muted)]">邮箱</label>
             <input
+              id="login-email"
               type="email"
               required
               autoComplete="email"
               value={form.email}
               onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-              className="w-full bg-white/[0.04] border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-white/25 focus:outline-none focus:border-white/30 transition-colors text-sm"
+              className="w-full rounded-xl border border-[var(--cc-line)] bg-white px-4 py-2.5 text-sm text-[var(--cc-ink)] placeholder:text-[#98a2b3] transition-colors focus:border-[var(--cc-blue)] focus:outline-none"
               placeholder="you@example.com"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-white/60 mb-1.5 uppercase tracking-wider">密码</label>
+            <label htmlFor="login-password" className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-[var(--cc-muted)]">密码</label>
             <input
+              id="login-password"
               type="password"
               required
               autoComplete="current-password"
               value={form.password}
               onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-              className="w-full bg-white/[0.04] border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-white/25 focus:outline-none focus:border-white/30 transition-colors text-sm"
+              className="w-full rounded-xl border border-[var(--cc-line)] bg-white px-4 py-2.5 text-sm text-[var(--cc-ink)] placeholder:text-[#98a2b3] transition-colors focus:border-[var(--cc-blue)] focus:outline-none"
               placeholder="••••••••"
             />
           </div>
@@ -107,14 +109,14 @@ function LoginForm() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-xl bg-white/[0.08] hover:bg-white/[0.12] border border-white/10 hover:border-white/20 text-white font-medium py-2.5 text-sm transition disabled:opacity-50"
+            className="w-full rounded-xl bg-[var(--cc-blue)] py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1e49bc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? '登录中…' : '登录'}
           </button>
 
-          <div className="rounded-2xl border border-white/10 bg-white/[0.035] p-4">
-            <div className="text-sm font-medium text-white">设备生物识别登录</div>
-            <p className="mt-1 text-xs leading-5 text-white/45">
+          <div className="rounded-2xl border border-[var(--cc-line)] bg-[#fafbfc] p-4">
+            <div className="text-sm font-medium text-[var(--cc-ink)]">设备生物识别登录</div>
+            <p className="mt-1 text-xs leading-5 text-[var(--cc-muted)]">
               已绑定 Passkey 的账号可使用 Touch ID、Face ID、Windows Hello 或系统解锁登录。
               Creator City 不读取或保存指纹、人脸数据。
             </p>
@@ -122,15 +124,15 @@ function LoginForm() {
               type="button"
               onClick={handlePasskeyLogin}
               disabled={passkeyLoading || loading}
-              className="mt-3 w-full rounded-xl border border-white/10 bg-white py-2.5 text-sm font-semibold text-black transition hover:bg-white/90 disabled:opacity-50"
+              className="mt-3 w-full rounded-xl border border-[var(--cc-line)] bg-white py-2.5 text-sm font-semibold text-[var(--cc-ink)] transition-colors hover:border-[var(--cc-blue)] hover:text-[var(--cc-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {passkeyLoading ? '等待设备验证…' : '使用 Passkey 登录'}
             </button>
           </div>
 
-          <p className="text-center text-sm text-white/40">
+          <p className="text-center text-sm text-[var(--cc-muted)]">
             还没有账号？{' '}
-            <Link href="/auth/register" className="text-white/70 hover:text-white transition">注册</Link>
+            <Link href="/auth/register" className="font-medium text-[var(--cc-blue)] transition-colors hover:text-[#1e49bc]">注册</Link>
           </p>
         </form>
       </div>
