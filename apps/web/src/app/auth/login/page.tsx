@@ -10,6 +10,12 @@ import { loginWithPasskey } from '@/lib/auth/passkey-client'
 function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const next = searchParams.get('next') ?? '/create'
+  const returnHint = next === '/create'
+    ? '登录后将返回创作工作区，继续开始你的项目。'
+    : next === '/projects'
+      ? '登录后将进入项目中心，查看和管理你的项目。'
+      : null
   const { setAuth } = useAuthStore()
   const [form, setForm] = useState({ email: '', password: '' })
   const [error, setError] = useState('')
@@ -28,7 +34,6 @@ function LoginForm() {
       level: 1,
       credits: 0,
     })
-    const next = searchParams.get('next') ?? '/create'
     router.push(next)
   }
 
@@ -69,6 +74,7 @@ function LoginForm() {
         <div className="text-center">
           <Link href="/" className="text-2xl font-semibold tracking-tight text-[var(--cc-ink)]">Creator City</Link>
           <p className="mt-2 text-sm text-[var(--cc-muted)]">登录账号</p>
+          {returnHint && <p className="mt-2 text-xs leading-5 text-[var(--cc-muted)]">{returnHint}</p>}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5 rounded-2xl border border-[var(--cc-line)] bg-white p-6 shadow-[0_18px_55px_rgba(20,30,45,0.07)] sm:p-8">
