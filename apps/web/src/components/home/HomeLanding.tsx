@@ -2,7 +2,7 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { useCallback } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { useCurrentUser } from '@/lib/auth/use-current-user'
@@ -29,6 +29,9 @@ function getUserName(displayName?: string | null, email?: string | null) {
 
 export function HomeLanding() {
   const router = useRouter()
+  const [openMenu, setOpenMenu] = useState<string | null>(null)
+  const navRef = useRef<HTMLElement>(null)
+  const menuCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { user, isAuthenticated } = useAuthStore()
   const { status, user: sessionUser } = useCurrentUser()
   const effectiveUser = sessionUser ?? ((status === 'loading' || status === 'unknown') ? user : null)
@@ -40,19 +43,67 @@ export function HomeLanding() {
     router.push('/create')
   }, [router])
 
+  const openNavMenu = (key: string) => {
+    if (menuCloseTimer.current) clearTimeout(menuCloseTimer.current)
+    menuCloseTimer.current = null
+    setOpenMenu(key)
+  }
+
+  const scheduleNavMenuClose = () => {
+    menuCloseTimer.current = setTimeout(() => setOpenMenu(null), 150)
+  }
+
+  useEffect(() => {
+    if (!openMenu) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenu(null)
+    }
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !navRef.current?.contains(event.target)) {
+        setOpenMenu(null)
+      }
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape)
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      if (menuCloseTimer.current) clearTimeout(menuCloseTimer.current)
+    }
+  }, [openMenu])
+
   return (
     <main className="min-h-screen overflow-hidden bg-[var(--cc-paper)] text-[var(--cc-ink)]">
       <header className="relative z-20 border-b border-[var(--cc-line)] bg-[var(--cc-paper)]">
         <div className="mx-auto flex h-[72px] max-w-[1480px] items-center justify-between gap-6 px-6 sm:px-10">
           <Link href="/" className="text-[20px] font-semibold tracking-[-0.045em] text-[var(--cc-ink)]">Creator City</Link>
-          <nav aria-label="主导航" className="hidden items-center gap-1 md:flex">
+          <nav ref={navRef} aria-label="主导航" className="hidden items-center gap-1 md:flex">
             {NAV_GROUPS.map((group) => (
-              <details key={group.label} className="group relative">
-                <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-3 text-[13px] text-[var(--cc-muted)] transition-colors duration-150 hover:bg-black/[0.035] hover:text-[var(--cc-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)]">
+              <details
+                key={group.label}
+                open={openMenu === group.label}
+                className="group relative"
+                onMouseEnter={() => openNavMenu(group.label)}
+                onMouseLeave={scheduleNavMenuClose}
+              >
+                <summary
+                  onClick={(event) => {
+                    event.preventDefault()
+                    setOpenMenu((current) => {
+                      if (current !== group.label) return group.label
+                      return window.matchMedia('(hover: none)').matches ? null : current
+                    })
+                  }}
+                  className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-3 text-[13px] text-[var(--cc-muted)] transition-colors duration-150 hover:bg-black/[0.035] hover:text-[var(--cc-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cc-blue)]"
+                >
                   {group.label}<span aria-hidden="true" className="text-[10px]">⌄</span>
                 </summary>
-                <div className="absolute left-0 top-full mt-2 min-w-[190px] rounded-xl border border-[var(--cc-line)] bg-white p-1.5 shadow-[0_14px_34px_rgba(20,30,45,0.10)]">
-                  {group.items.map((item) => <Link key={`${group.label}-${item.label}`} href={item.href} className="flex min-h-10 items-center rounded-lg px-3 text-[13px] text-[var(--cc-muted)] transition-colors duration-150 hover:bg-blue-50 hover:text-[var(--cc-blue)] focus-visible:outline-2 focus-visible:outline-[var(--cc-blue)]">{item.label}</Link>)}
+                <div
+                  onMouseEnter={() => openNavMenu(group.label)}
+                  onMouseLeave={scheduleNavMenuClose}
+                  className="absolute left-0 top-full mt-2 min-w-[190px] rounded-xl border border-[var(--cc-line)] bg-white p-1.5 shadow-[0_14px_34px_rgba(20,30,45,0.10)]"
+                >
+                  {group.items.map((item) => <Link key={`${group.label}-${item.label}`} href={item.href} onClick={(event) => { setOpenMenu(null); if (item.href === '/create') enterStudio(event) }} className="flex min-h-10 items-center rounded-lg px-3 text-[13px] text-[var(--cc-muted)] transition-colors duration-150 hover:bg-blue-50 hover:text-[var(--cc-blue)] focus-visible:outline-2 focus-visible:outline-[var(--cc-blue)]">{item.label}</Link>)}
                 </div>
               </details>
             ))}
