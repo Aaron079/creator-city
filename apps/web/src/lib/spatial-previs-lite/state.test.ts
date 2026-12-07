@@ -5,21 +5,21 @@ import { createDefaultSpatialPrevis, normalizeSpatialPrevis, resizeSpatialPrevis
 test('default spatial previs has synchronized actor and camera blocking keyframes', () => {
   const state = createDefaultSpatialPrevis('project-1')
 
-  assert.equal(state.version, 1)
+  assert.equal(state.version, 2)
   assert.equal(state.projectId, 'project-1')
   assert.equal(state.durationSec, 12)
   assert.deepEqual(state.actor.keyframes.map((frame) => frame.timeSec), [0, 6, 12])
   assert.deepEqual(state.camera.keyframes.map((frame) => frame.timeSec), [0, 6, 12])
+  assert.deepEqual(state.actor.keyframes.map((frame) => frame.headingDeg), [0, 0, 0])
+  assert.deepEqual(state.actor.keyframes.map((frame) => frame.actionClipId), [null, null, null])
+  assert.equal(state.camera.followActor, false)
 })
 
-test('default camera blocking follows the actor in a full-body focal range', () => {
+test('default camera blocking uses explicit aiming and a full-body focal range', () => {
   const state = createDefaultSpatialPrevis('project-1')
 
-  state.camera.keyframes.forEach((cameraFrame, index) => {
-    const actorFrame = state.actor.keyframes[index]
-    assert.ok(actorFrame)
-    assert.equal(cameraFrame.target.x, actorFrame.position.x)
-    assert.equal(cameraFrame.target.z, actorFrame.position.z)
+  state.camera.keyframes.forEach((cameraFrame) => {
+    assert.equal(state.camera.followActor, false)
     assert.ok(cameraFrame.focalLengthMm <= 40)
   })
 })
@@ -44,6 +44,14 @@ test('changing duration scales actor and camera timing across the selected lengt
   assert.equal(resized.actor.keyframes[1]?.position.x, 0)
 })
 
+test('resizing duration clamps to the 5-second minimum', () => {
+  const resized = resizeSpatialPrevisDuration(createDefaultSpatialPrevis('project-1'), 1)
+
+  assert.equal(resized.durationSec, 5)
+  assert.deepEqual(resized.actor.keyframes.map((frame) => frame.timeSec), [0, 2.5, 5])
+  assert.deepEqual(resized.camera.keyframes.map((frame) => frame.timeSec), [0, 2.5, 5])
+})
+
 test('normalization clamps duration and drops malformed or duplicate points', () => {
   const normalized = normalizeSpatialPrevis({
     ...createDefaultSpatialPrevis('project-2'),
@@ -58,4 +66,62 @@ test('normalization clamps duration and drops malformed or duplicate points', ()
   assert.equal(normalized.durationSec, 30)
   assert.equal(normalized.actor.keyframes.length, 1)
   assert.equal(normalized.actor.keyframes[0]?.timeSec, 30)
+})
+
+test('normalization scales fallback keyframe times to the bounded duration', () => {
+  const source = createDefaultSpatialPrevis('project-2')
+  const normalized = normalizeSpatialPrevis({
+    ...source,
+    durationSec: 5,
+    actor: { ...source.actor, keyframes: [] },
+    camera: { ...source.camera, keyframes: [{ id: 'bad', timeSec: Number.NaN }] },
+  }, 'project-2')
+
+  assert.deepEqual(normalized.actor.keyframes.map((frame) => frame.timeSec), [0, 2.5, 5])
+  assert.deepEqual(normalized.camera.keyframes.map((frame) => frame.timeSec), [0, 2.5, 5])
+  assert.ok(normalized.actor.keyframes.every((frame) => frame.timeSec >= 0 && frame.timeSec <= normalized.durationSec))
+  assert.ok(normalized.camera.keyframes.every((frame) => frame.timeSec >= 0 && frame.timeSec <= normalized.durationSec))
+})
+
+test('v1 normalization preserves valid camera keyframes and fills v2 actor and camera fields', () => {
+  const v1 = {
+    version: 1,
+    projectId: 'legacy',
+    durationSec: 18,
+    actor: { id: 'actor', name: 'Lead', keyframes: [
+      { id: 'a0', timeSec: 4, position: { x: 1, y: 2, z: 3 } },
+    ] },
+    camera: { id: 'camera', keyframes: [
+      { id: 'c0', timeSec: 9, position: { x: 5, y: 6, z: 7 }, target: { x: 2, y: 3, z: 4 }, focalLengthMm: 48 },
+    ] },
+  }
+
+  const normalized = normalizeSpatialPrevis(v1, 'project-2')
+
+  assert.equal(normalized.version, 2)
+  assert.equal(normalized.projectId, 'project-2')
+  assert.deepEqual(normalized.actor.keyframes[0], {
+    id: 'a0', timeSec: 4, position: { x: 1, y: 2, z: 3 }, headingDeg: 0, actionClipId: null,
+  })
+  assert.equal(normalized.camera.followActor, false)
+  assert.deepEqual(normalized.camera.keyframes[0], {
+    id: 'c0', timeSec: 9, position: { x: 5, y: 6, z: 7 }, target: { x: 2, y: 3, z: 4 }, focalLengthMm: 48,
+  })
+})
+
+test('v2 normalization preserves actor values and camera follow, target, and timing', () => {
+  const v2 = createDefaultSpatialPrevis('project-3')
+  v2.actor.keyframes[1]!.headingDeg = 135
+  v2.actor.keyframes[1]!.actionClipId = 'walk-cycle'
+  v2.camera.followActor = true
+  v2.camera.keyframes[1]!.timeSec = 8
+  v2.camera.keyframes[1]!.target = { x: 4, y: 5, z: 6 }
+
+  const normalized = normalizeSpatialPrevis(v2, 'project-3')
+
+  assert.equal(normalized.actor.keyframes[1]?.headingDeg, 135)
+  assert.equal(normalized.actor.keyframes[1]?.actionClipId, 'walk-cycle')
+  assert.equal(normalized.camera.followActor, true)
+  assert.deepEqual(normalized.camera.keyframes.map((frame) => frame.timeSec), [0, 8, 12])
+  assert.deepEqual(normalized.camera.keyframes[1]?.target, { x: 4, y: 5, z: 6 })
 })

@@ -273,9 +273,10 @@ function KeyframeTrack({ label, color, keyframes, duration, time, onSelect }: {
 
 function upsertActorFrame(frames: SpatialActorKeyframe[], timeSec: number, position: SpatialVec3): SpatialActorKeyframe[] {
   const existing = frames.find((frame) => Math.abs(frame.timeSec - timeSec) < 0.05)
+  const sampled = existing ? null : sampleTrack(frames, timeSec)
   return (existing
     ? frames.map((frame) => frame.id === existing.id ? { ...frame, timeSec, position } : frame)
-    : [...frames, { id: `actor-${Math.round(timeSec * 10)}-${Date.now()}`, timeSec, position }]
+    : [...frames, { ...sampled!, id: `actor-${Math.round(timeSec * 10)}-${Date.now()}`, timeSec, position }]
   ).sort((a, b) => a.timeSec - b.timeSec)
 }
 

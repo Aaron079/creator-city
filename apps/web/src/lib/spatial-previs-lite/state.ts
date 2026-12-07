@@ -4,6 +4,8 @@ export type SpatialActorKeyframe = {
   id: string
   timeSec: number
   position: SpatialVec3
+  headingDeg: number
+  actionClipId: string | null
 }
 
 export type SpatialCameraKeyframe = {
@@ -15,11 +17,11 @@ export type SpatialCameraKeyframe = {
 }
 
 export type SpatialPrevisState = {
-  version: 1
+  version: 2
   projectId: string
   durationSec: number
   actor: { id: string; name: string; keyframes: SpatialActorKeyframe[] }
-  camera: { id: string; keyframes: SpatialCameraKeyframe[] }
+  camera: { id: string; followActor: boolean; keyframes: SpatialCameraKeyframe[] }
 }
 
 const MIN_DURATION_SEC = 5
@@ -31,20 +33,21 @@ function vector(x: number, y: number, z: number): SpatialVec3 {
 
 export function createDefaultSpatialPrevis(projectId: string): SpatialPrevisState {
   return {
-    version: 1,
+    version: 2,
     projectId,
     durationSec: 12,
     actor: {
       id: 'actor-1',
       name: '演员 1',
       keyframes: [
-        { id: 'actor-0', timeSec: 0, position: vector(-2, 0, 1) },
-        { id: 'actor-1-mid', timeSec: 6, position: vector(0, 0, 0) },
-        { id: 'actor-1-end', timeSec: 12, position: vector(2, 0, -1) },
+        { id: 'actor-0', timeSec: 0, position: vector(-2, 0, 1), headingDeg: 0, actionClipId: null },
+        { id: 'actor-1-mid', timeSec: 6, position: vector(0, 0, 0), headingDeg: 0, actionClipId: null },
+        { id: 'actor-1-end', timeSec: 12, position: vector(2, 0, -1), headingDeg: 0, actionClipId: null },
       ],
     },
     camera: {
       id: 'camera-1',
+      followActor: false,
       keyframes: [
         { id: 'camera-0', timeSec: 0, position: vector(3.2, 2.1, 4.2), target: vector(-2, 1, 1), focalLengthMm: 35 },
         { id: 'camera-1-mid', timeSec: 6, position: vector(3.2, 2.3, 4), target: vector(0, 1, 0), focalLengthMm: 35 },
@@ -96,7 +99,13 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
           target: readVector(record.target, vector(0, 1, 0)),
           focalLengthMm: Math.max(18, Math.min(100, finite(record.focalLengthMm, 35))),
         }
-      : { id, timeSec: clampedTime, position }) as T
+      : {
+          id,
+          timeSec: clampedTime,
+          position,
+          headingDeg: finite(record.headingDeg, 0),
+          actionClipId: typeof record.actionClipId === 'string' ? record.actionClipId : null,
+        }) as T
     normalized.set(clampedTime, keyframe)
   }
   if (!normalized.size) return fallback
@@ -109,18 +118,22 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
   const durationSec = Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, finite(record.durationSec, fallback.durationSec)))
   const actorRecord = asRecord(record.actor)
   const cameraRecord = asRecord(record.camera)
+  const fallbackScale = durationSec / fallback.durationSec
+  const actorFallback = fallback.actor.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * fallbackScale }))
+  const cameraFallback = fallback.camera.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * fallbackScale }))
   return {
-    version: 1,
+    version: 2,
     projectId,
     durationSec,
     actor: {
       id: typeof actorRecord.id === 'string' ? actorRecord.id : fallback.actor.id,
       name: typeof actorRecord.name === 'string' ? actorRecord.name : fallback.actor.name,
-      keyframes: normalizeKeyframes(actorRecord.keyframes, durationSec, fallback.actor.keyframes, false),
+      keyframes: normalizeKeyframes(actorRecord.keyframes, durationSec, actorFallback, false),
     },
     camera: {
       id: typeof cameraRecord.id === 'string' ? cameraRecord.id : fallback.camera.id,
-      keyframes: normalizeKeyframes(cameraRecord.keyframes, durationSec, fallback.camera.keyframes, true),
+      followActor: record.version === 2 && cameraRecord.followActor === true,
+      keyframes: normalizeKeyframes(cameraRecord.keyframes, durationSec, cameraFallback, true),
     },
   }
 }
