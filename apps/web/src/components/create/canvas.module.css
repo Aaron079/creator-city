@@ -7717,6 +7717,39 @@
   backdrop-filter: blur(24px);
 }
 
+.projectSwitcherHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 2px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.projectSwitcherHeading span:last-child {
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.projectSwitcherSearch {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 7px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.045);
+  padding: 8px 9px;
+  color: rgba(255, 255, 255, 0.88);
+  font: inherit;
+  font-size: 11px;
+}
+
+.projectSwitcherSearch:focus-visible {
+  border-color: rgba(125, 211, 252, 0.58);
+  box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.12);
+}
+
 .projectSwitcherItem {
   display: flex;
   min-width: 0;

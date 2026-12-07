@@ -1,0 +1,449 @@
+'use client'
+
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Line } from '@react-three/drei/core/Line'
+import { OrbitControls } from '@react-three/drei/core/OrbitControls'
+import { Camera, Clapperboard, Crosshair, Pause, Play, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plane, Vector3, type Group, type PerspectiveCamera } from 'three'
+import type { ThreeEvent } from '@react-three/fiber'
+import type { SpatialActorKeyframe, SpatialCameraKeyframe, SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
+import { resizeSpatialPrevisDuration, sampleTrack } from '@/lib/spatial-previs-lite/state'
+
+type Props = {
+  state: SpatialPrevisState
+  onChange: (state: SpatialPrevisState) => void
+  onSave: () => void
+  onClose: () => void
+}
+
+type DragKind = 'actor' | 'camera'
+type DragEvent = ThreeEvent<PointerEvent>
+
+function vec(value: SpatialVec3): [number, number, number] {
+  return [value.x, value.y, value.z]
+}
+
+function StudioRoom({ actor, showCamera = true, cameraPosition, cameraTarget, onDragStart, onDragMove, onDragEnd }: {
+  actor: SpatialVec3
+  showCamera?: boolean
+  cameraPosition?: SpatialVec3
+  cameraTarget?: SpatialVec3
+  onDragStart?: (kind: DragKind, event: DragEvent) => void
+  onDragMove?: (event: DragEvent) => void
+  onDragEnd?: (event: DragEvent) => void
+}) {
+  return (
+    <>
+      <ambientLight intensity={1.7} />
+      <hemisphereLight args={['#ffffff', '#d7d0c2', 1.15]} />
+      <directionalLight position={[-3, 8, 5]} intensity={2.45} castShadow shadow-mapSize-width={1536} shadow-mapSize-height={1536} shadow-camera-left={-8} shadow-camera-right={8} shadow-camera-top={8} shadow-camera-bottom={-8} />
+      <pointLight position={[-2.5, 2.8, -2.5]} color="#fff2d8" intensity={1.3} distance={8} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.06, 0]} receiveShadow>
+        <planeGeometry args={[10, 7]} />
+        <meshStandardMaterial color="#eee9df" roughness={0.86} />
+      </mesh>
+      <gridHelper args={[10, 20, '#c7c4bd', '#ddd9d1']} position={[0, 0.005, 0]} />
+      <mesh position={[0, 1.8, -3.5]} receiveShadow castShadow>
+        <boxGeometry args={[10, 3.6, 0.16]} />
+        <meshStandardMaterial color="#f7f6f2" roughness={0.94} />
+      </mesh>
+      <mesh position={[-4.9, 1.8, 0]} receiveShadow castShadow>
+        <boxGeometry args={[0.16, 3.6, 7]} />
+        <meshStandardMaterial color="#f1f0ec" roughness={0.94} />
+      </mesh>
+      <mesh position={[0, 0.08, -3.37]} castShadow>
+        <boxGeometry args={[9.85, 0.16, 0.1]} />
+        <meshStandardMaterial color="#dfdbd2" roughness={0.72} />
+      </mesh>
+      <group position={[1.2, 2.45, -3.39]}>
+        <mesh>
+          <boxGeometry args={[3.1, 1.5, 0.045]} />
+          <meshStandardMaterial color="#c7d9dc" emissive="#c5d9de" emissiveIntensity={0.32} roughness={0.28} />
+        </mesh>
+        {[-1.58, 0, 1.58].map((x) => (
+          <mesh key={x} position={[x, 0, 0.045]}>
+            <boxGeometry args={[0.08, 1.62, 0.08]} />
+            <meshStandardMaterial color="#fdfcf9" roughness={0.55} />
+          </mesh>
+        ))}
+        {[-0.77, 0.77].map((y) => (
+          <mesh key={y} position={[0, y, 0.045]}>
+            <boxGeometry args={[3.22, 0.08, 0.08]} />
+            <meshStandardMaterial color="#fdfcf9" roughness={0.55} />
+          </mesh>
+        ))}
+        <mesh position={[0, -0.88, 0.08]}>
+          <boxGeometry args={[3.35, 0.12, 0.2]} />
+          <meshStandardMaterial color="#d6d0c5" roughness={0.72} />
+        </mesh>
+      </group>
+      <group position={[-2.75, 0, -0.7]}>
+        <mesh position={[0, 0.38, 0]} castShadow receiveShadow>
+          <boxGeometry args={[2.45, 0.4, 0.94]} />
+          <meshStandardMaterial color="#c8c3b9" roughness={0.92} />
+        </mesh>
+        <mesh position={[0, 0.9, -0.31]} castShadow receiveShadow>
+          <boxGeometry args={[2.38, 0.72, 0.24]} />
+          <meshStandardMaterial color="#e1ddd5" roughness={0.95} />
+        </mesh>
+        {[-1.06, 1.06].map((x) => (
+          <mesh key={x} position={[x, 0.58, 0]} castShadow>
+            <boxGeometry args={[0.28, 0.76, 0.94]} />
+            <meshStandardMaterial color="#dad5cc" roughness={0.94} />
+          </mesh>
+        ))}
+        {[-0.76, 0, 0.76].map((x) => (
+          <mesh key={x} position={[x, 0.68, 0.02]} castShadow>
+            <boxGeometry args={[0.72, 0.24, 0.76]} />
+            <meshStandardMaterial color="#f3f0e9" roughness={0.96} />
+          </mesh>
+        ))}
+        {[-0.98, 0.98].flatMap((x) => [-0.32, 0.3].map((z) => (
+          <mesh key={`${x}-${z}`} position={[x, 0.12, z]} castShadow>
+            <boxGeometry args={[0.07, 0.24, 0.07]} />
+            <meshStandardMaterial color="#8b8172" roughness={0.72} />
+          </mesh>
+        )))}
+      </group>
+      <group position={[2.25, 0, -1.35]}>
+        <mesh position={[0, 0.78, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.72, 0.72, 0.1, 64]} />
+          <meshStandardMaterial color="#d9d1c4" roughness={0.44} />
+        </mesh>
+        <mesh position={[0, 0.39, 0]} castShadow>
+          <cylinderGeometry args={[0.09, 0.13, 0.68, 24]} />
+          <meshStandardMaterial color="#9c9384" roughness={0.5} metalness={0.14} />
+        </mesh>
+        <mesh position={[0, 0.06, 0]}>
+          <cylinderGeometry args={[0.42, 0.48, 0.08, 24]} />
+          <meshStandardMaterial color="#bdb4a7" roughness={0.56} />
+        </mesh>
+        {[-1, 1].flatMap((x) => [-1, 1].map((z) => (
+          <group key={`${x}-${z}`} position={[x * 0.82, 0, z * 0.82]}>
+            <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
+              <boxGeometry args={[0.46, 0.1, 0.46]} />
+              <meshStandardMaterial color="#e6e1d7" roughness={0.9} />
+            </mesh>
+            <mesh position={[0, 0.67, -0.15]} castShadow>
+              <boxGeometry args={[0.46, 0.44, 0.08]} />
+              <meshStandardMaterial color="#d9d4ca" roughness={0.82} />
+            </mesh>
+            {([[-0.17, 0.22, 0.04], [0.17, 0.22, 0.04], [-0.17, 0.22, -0.3], [0.17, 0.22, -0.3]] as const).map(([lx, ly, lz]) => (
+              <mesh key={`${lx}-${ly}-${lz}`} position={[lx, ly, lz]}>
+                <boxGeometry args={[0.045, 0.42, 0.045]} />
+                <meshStandardMaterial color="#887e6f" roughness={0.7} />
+              </mesh>
+            ))}
+          </group>
+        )))}
+      </group>
+      {showCamera && cameraPosition && cameraTarget ? (
+        <CameraMarker
+          position={cameraPosition}
+          target={cameraTarget}
+          onPointerDown={onDragStart ? (event) => onDragStart('camera', event) : undefined}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+        />
+      ) : null}
+      <Character
+        position={actor}
+        onPointerDown={onDragStart ? (event) => onDragStart('actor', event) : undefined}
+        onPointerMove={onDragMove}
+        onPointerUp={onDragEnd}
+      />
+    </>
+  )
+}
+
+function Character({ position, onPointerDown, onPointerMove, onPointerUp }: {
+  position: SpatialVec3
+  onPointerDown?: (event: DragEvent) => void
+  onPointerMove?: (event: DragEvent) => void
+  onPointerUp?: (event: DragEvent) => void
+}) {
+  return (
+    <group position={vec(position)} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+      <mesh position={[0, 1.42, 0]} castShadow>
+        <capsuleGeometry args={[0.2, 0.74, 8, 16]} />
+        <meshStandardMaterial color="#438e8b" roughness={0.48} metalness={0.04} />
+      </mesh>
+      <mesh position={[0, 2.04, 0]} castShadow>
+        <sphereGeometry args={[0.18, 24, 18]} />
+        <meshStandardMaterial color="#326f6d" roughness={0.45} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <group key={side}>
+          <mesh position={[side * 0.28, 1.49, 0]} rotation={[0, 0, side * -0.18]} castShadow>
+            <capsuleGeometry args={[0.075, 0.44, 6, 10]} />
+            <meshStandardMaterial color="#397c79" roughness={0.5} />
+          </mesh>
+          <mesh position={[side * 0.14, 0.53, 0]} castShadow>
+            <capsuleGeometry args={[0.085, 0.58, 6, 10]} />
+            <meshStandardMaterial color="#2f6867" roughness={0.52} />
+          </mesh>
+          <mesh position={[side * 0.14, 0.1, 0.06]} castShadow>
+            <boxGeometry args={[0.18, 0.12, 0.32]} />
+            <meshStandardMaterial color="#263c42" roughness={0.6} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  )
+}
+
+function CameraMarker({ position, target, onPointerDown, onPointerMove, onPointerUp }: {
+  position: SpatialVec3
+  target: SpatialVec3
+  onPointerDown?: (event: DragEvent) => void
+  onPointerMove?: (event: DragEvent) => void
+  onPointerUp?: (event: DragEvent) => void
+}) {
+  const ref = useRef<Group>(null)
+  useFrame(() => ref.current?.lookAt(...vec(target)))
+  return (
+    <group position={vec(position)} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+      <group ref={ref}>
+        <mesh castShadow>
+          <boxGeometry args={[0.42, 0.32, 0.5]} />
+          <meshStandardMaterial color="#d7aa42" metalness={0.32} roughness={0.34} />
+        </mesh>
+        <mesh position={[0, 0, 0.36]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.13, 0.18, 0.3, 24]} />
+          <meshStandardMaterial color="#88703c" metalness={0.46} roughness={0.3} />
+        </mesh>
+        <mesh position={[0, 0, 0.55]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.1, 0.1, 0.04, 24]} />
+          <meshStandardMaterial color="#79c4c7" emissive="#79c4c7" emissiveIntensity={0.35} />
+        </mesh>
+        <Line points={[[0, 0, 0.58], [0, 0, 2.6]]} color="#e0bb64" lineWidth={1.5} />
+      </group>
+      <Line points={[[0, -0.14, 0], [-0.36, -0.95, 0.06]]} color="#b38c3c" lineWidth={2} />
+      <Line points={[[0, -0.14, 0], [0.36, -0.95, 0.06]]} color="#b38c3c" lineWidth={2} />
+      <Line points={[[0, -0.14, 0], [0, -0.95, -0.36]]} color="#b38c3c" lineWidth={2} />
+      <mesh position={[0, -0.95, 0.06]}>
+        <sphereGeometry args={[0.055, 14, 12]} />
+        <meshStandardMaterial color="#cfaa54" metalness={0.38} roughness={0.38} />
+      </mesh>
+    </group>
+  )
+}
+
+function CameraPreviewRig({ position, target, focalLengthMm }: { position: SpatialVec3; target: SpatialVec3; focalLengthMm: number }) {
+  const { camera } = useThree()
+  useFrame(() => {
+    camera.position.set(position.x, position.y, position.z)
+    camera.lookAt(target.x, target.y, target.z)
+    const perspectiveCamera = camera as PerspectiveCamera
+    perspectiveCamera.fov = 2 * Math.atan(18 / focalLengthMm) * (180 / Math.PI)
+    perspectiveCamera.updateProjectionMatrix()
+  })
+  return null
+}
+
+function KeyframeTrack({ label, color, keyframes, duration, time, onSelect }: {
+  label: string
+  color: string
+  keyframes: Array<{ id: string; timeSec: number }>
+  duration: number
+  time: number
+  onSelect: (time: number) => void
+}) {
+  return (
+    <div className="grid grid-cols-[72px_1fr] items-center gap-3" data-spatial-track={label}>
+      <span className="text-[11px] text-white/55">{label}</span>
+      <div className="spatialPrevisTrackRail relative h-8 rounded-md border border-white/[0.08] bg-white/[0.025]" style={{ backgroundColor: 'rgba(255,255,255,.025)', borderColor: 'rgba(255,255,255,.08)' }}>
+        <div className="spatialPrevisTrackLine absolute left-2 right-2 top-1/2 h-px -translate-y-1/2 bg-white/10" />
+        {keyframes.map((frame, index) => (
+          <button
+            key={frame.id}
+            type="button"
+            aria-label={`${label}关键帧 ${index + 1}，${frame.timeSec.toFixed(1)} 秒`}
+            title={`${frame.timeSec.toFixed(1)} 秒`}
+            onClick={() => onSelect(frame.timeSec)}
+            className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white/50 bg-[#10151b] transition hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            style={{ left: `${(frame.timeSec / duration) * 100}%`, borderColor: color, backgroundColor: '#10151b', boxShadow: frame.timeSec === time ? `0 0 0 3px ${color}44` : undefined }}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function upsertActorFrame(frames: SpatialActorKeyframe[], timeSec: number, position: SpatialVec3): SpatialActorKeyframe[] {
+  const existing = frames.find((frame) => Math.abs(frame.timeSec - timeSec) < 0.05)
+  return (existing
+    ? frames.map((frame) => frame.id === existing.id ? { ...frame, timeSec, position } : frame)
+    : [...frames, { id: `actor-${Math.round(timeSec * 10)}-${Date.now()}`, timeSec, position }]
+  ).sort((a, b) => a.timeSec - b.timeSec)
+}
+
+function upsertCameraFrame(frames: SpatialCameraKeyframe[], timeSec: number, patch: Pick<SpatialCameraKeyframe, 'position' | 'target'>): SpatialCameraKeyframe[] {
+  const existing = frames.find((frame) => Math.abs(frame.timeSec - timeSec) < 0.05)
+  return (existing
+    ? frames.map((frame) => frame.id === existing.id ? { ...frame, timeSec, ...patch } : frame)
+    : [...frames, { id: `camera-${Math.round(timeSec * 10)}-${Date.now()}`, timeSec, ...patch, focalLengthMm: 35 }]
+  ).sort((a, b) => a.timeSec - b.timeSec)
+}
+
+export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }: Props) {
+  const [timeSec, setTimeSec] = useState(0)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
+  const dragKind = useRef<DragKind | null>(null)
+  const dragPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), [])
+  const actorFrame = sampleTrack(state.actor.keyframes, timeSec)
+  const cameraFrame = sampleTrack(state.camera.keyframes, timeSec)
+  const actorPoints = useMemo(() => state.actor.keyframes.map((frame) => vec(frame.position)), [state.actor.keyframes])
+  const cameraPoints = useMemo(() => state.camera.keyframes.map((frame) => vec(frame.position)), [state.camera.keyframes])
+  const handleDragStart = (kind: DragKind, event: DragEvent) => {
+    event.stopPropagation()
+    dragKind.current = kind
+    setIsDragging(true)
+    const target = event.target as EventTarget & { setPointerCapture?: (pointerId: number) => void }
+    target.setPointerCapture?.(event.pointerId)
+  }
+  const handleDragMove = (event: DragEvent) => {
+    const point = event.ray.intersectPlane(dragPlane, new Vector3())
+    if (!point || !dragKind.current) return
+    const x = Math.max(-4.45, Math.min(4.45, point.x))
+    const z = Math.max(-3, Math.min(2.9, point.z))
+    if (dragKind.current === 'actor') {
+      onChange({
+        ...state,
+        actor: { ...state.actor, keyframes: upsertActorFrame(state.actor.keyframes, timeSec, { ...actorFrame.position, x, z }) },
+        camera: {
+          ...state.camera,
+          keyframes: upsertCameraFrame(state.camera.keyframes, timeSec, {
+            position: cameraFrame.position,
+            target: { x, y: 1, z },
+          }),
+        },
+      })
+      return
+    }
+    onChange({
+      ...state,
+      camera: {
+        ...state.camera,
+        keyframes: upsertCameraFrame(state.camera.keyframes, timeSec, {
+          position: { ...cameraFrame.position, x, z },
+          target: { x: actorFrame.position.x, y: 1, z: actorFrame.position.z },
+        }),
+      },
+    })
+  }
+  const handleDragEnd = (event: DragEvent) => {
+    if (!dragKind.current) return
+    event.stopPropagation()
+    const target = event.target as EventTarget & { hasPointerCapture?: (pointerId: number) => boolean; releasePointerCapture?: (pointerId: number) => void }
+    if (target.hasPointerCapture?.(event.pointerId)) target.releasePointerCapture?.(event.pointerId)
+    dragKind.current = null
+    setIsDragging(false)
+  }
+
+  useEffect(() => {
+    setTimeSec((current) => Math.min(current, state.durationSec))
+  }, [state.durationSec])
+
+  useEffect(() => {
+    if (!isPlaying) return
+    let frameId = 0
+    let previousTime = performance.now()
+    const tick = (now: number) => {
+      const elapsedSec = (now - previousTime) / 1000
+      previousTime = now
+      setTimeSec((current) => {
+        const next = current + elapsedSec
+        return next >= state.durationSec ? 0 : next
+      })
+      frameId = window.requestAnimationFrame(tick)
+    }
+    frameId = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frameId)
+  }, [isPlaying, state.durationSec])
+
+  return (
+    <div className="fixed inset-3 z-[1400] flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#11151a] text-white shadow-[0_30px_100px_rgba(0,0,0,.7)] md:inset-6" data-spatial-previs-panel="true">
+      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] px-4 py-3 md:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-cyan-100/15 bg-cyan-200/[0.08] text-cyan-100"><Clapperboard size={17} /></div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2"><h2 className="text-sm font-semibold tracking-wide">空间预演</h2><span className="rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-white/40">白模导演台</span></div>
+            <p className="mt-0.5 truncate text-[10px] text-white/40">角色走位与摄影机轨迹共享时间轴 · 当前为手工布景示意，不是图像自动重建</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={onSave} className="h-9 rounded-lg border border-cyan-100/20 bg-cyan-100/[0.08] px-3 text-[11px] font-medium text-cyan-50 transition hover:bg-cyan-100/[0.14]">保存预演</button>
+          <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-white/55 transition hover:bg-white/[0.07] hover:text-white" style={{ backgroundColor: 'transparent', color: 'rgba(255,255,255,.62)', border: 0 }} aria-label="关闭空间预演"><X size={17} /></button>
+        </div>
+      </header>
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto p-3 md:grid-cols-[minmax(0,1.65fr)_minmax(300px,.9fr)] md:p-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,.82fr)]">
+        <section className="relative min-h-[360px] cursor-grab overflow-hidden rounded-xl border border-white/[0.09] bg-[#1b2025] active:cursor-grabbing md:min-h-0" aria-label="三维导演台">
+          <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-2 rounded-lg border border-black/10 bg-white/90 px-2.5 py-1.5 text-[10px] font-medium text-slate-800 shadow-sm"><Crosshair size={12} /> 三维导演台 <span className="text-slate-500">· 拖拽旋转 / 滚轮缩放</span></div>
+          <div className="absolute bottom-3 left-3 z-10 flex gap-2 text-[9px] text-white/70"><span className="rounded-md border border-cyan-200/20 bg-black/45 px-2 py-1">人物轨迹</span><span className="rounded-md border border-amber-200/20 bg-black/45 px-2 py-1">摄影机轨迹</span></div>
+          <Canvas shadows dpr={[1, 1.6]} camera={{ position: [10, 8, 10], fov: 42 }}>
+            <color attach="background" args={['#22282e']} />
+            <StudioRoom
+              actor={actorFrame.position}
+              cameraPosition={cameraFrame.position}
+              cameraTarget={cameraFrame.target}
+              onDragStart={handleDragStart}
+              onDragMove={handleDragMove}
+              onDragEnd={handleDragEnd}
+            />
+            <Line points={actorPoints} color="#20c6c6" lineWidth={2.6} />
+            <Line points={cameraPoints} color="#e7b94e" lineWidth={2.4} />
+            <OrbitControls makeDefault enabled={!isDragging} target={[0, 0.6, 0]} minDistance={4} maxDistance={22} maxPolarAngle={Math.PI / 2.05} />
+          </Canvas>
+        </section>
+
+        <aside className="grid min-h-[360px] grid-rows-[minmax(160px,.9fr)_minmax(220px,1.1fr)] gap-3 md:min-h-0">
+          <section className="relative overflow-hidden rounded-xl border border-white/[0.09] bg-[#1c2024]" aria-label="摄影机内画面">
+            <div className="absolute left-3 top-3 z-10 flex items-center gap-2 rounded-lg border border-black/10 bg-white/90 px-2.5 py-1.5 text-[10px] font-medium text-slate-800"><Camera size={12} /> 摄影机内画面 <span className="text-slate-500">{Math.round(cameraFrame.focalLengthMm)}mm</span></div>
+            <Canvas dpr={[1, 1.5]} camera={{ position: vec(cameraFrame.position), fov: 45 }}>
+              <color attach="background" args={['#dddcd6']} />
+              <CameraPreviewRig position={cameraFrame.position} target={cameraFrame.target} focalLengthMm={cameraFrame.focalLengthMm} />
+              <StudioRoom actor={actorFrame.position} showCamera={false} />
+            </Canvas>
+          </section>
+
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/[0.09] bg-[#171b20]">
+            <div className="flex items-center justify-between gap-3 border-b border-white/[0.07] px-3.5 py-2.5">
+              <div><h3 className="text-[11px] font-semibold text-white/85">走位与机位</h3><p className="mt-0.5 text-[9px] text-white/38">时间 {timeSec.toFixed(1)}s / {state.durationSec}s</p></div>
+              <label className="flex items-center gap-2 text-[9px] text-white/55">时长
+                <select value={state.durationSec} onChange={(event) => onChange(resizeSpatialPrevisDuration(state, Number(event.target.value)))} className="h-7 rounded-md border border-white/10 bg-[#22272d] px-2 text-white/80 outline-none">
+                  {[12, 20, 30].map((duration) => <option key={duration} value={duration}>{duration}s</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="space-y-2.5 overflow-y-auto p-3">
+              <KeyframeTrack label="人物走位" color="#22c7c7" keyframes={state.actor.keyframes} duration={state.durationSec} time={timeSec} onSelect={setTimeSec} />
+              <KeyframeTrack label="摄影机" color="#e7b94e" keyframes={state.camera.keyframes} duration={state.durationSec} time={timeSec} onSelect={setTimeSec} />
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsPlaying((playing) => !playing)}
+                  aria-label={isPlaying ? '暂停预演' : '播放预演'}
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-white/10 bg-white/[0.04] text-white/65 transition hover:bg-white/[0.09] hover:text-white"
+                  style={{ backgroundColor: 'rgba(255,255,255,.04)', color: 'rgba(255,255,255,.72)', borderColor: 'rgba(255,255,255,.12)' }}
+                >
+                  {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+                </button>
+                <label className="grid min-w-0 flex-1 gap-1 text-[9px] text-white/45">主时间尺
+                <input aria-label="主时间尺" type="range" min={0} max={state.durationSec} step={0.1} value={timeSec} onChange={(event) => setTimeSec(Number(event.target.value))} className="w-full accent-cyan-300" />
+                </label>
+              </div>
+              <div data-spatial-hint="true" className="rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-[10px] leading-5 text-white/58" aria-live="polite">
+                {isDragging ? '拖动中 · 松开即可保存当前帧位置' : '直接拖动演员或摄影机布位；拖动菱形切换关键帧'}
+              </div>
+            </div>
+            <div className="mt-auto border-t border-white/[0.07] px-3 py-2 text-[9px] leading-4 text-white/45">30 秒以内 · 所有修改保存在当前项目预演数据，不触发模型生成或计费。</div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  )
+}

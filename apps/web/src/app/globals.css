@@ -115,6 +115,40 @@
   background-color: #eff1f0 !important;
 }
 
+.cc-light-page [data-spatial-previs-panel] button[class*="bg-white/"] {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+}
+
+.cc-light-page [data-spatial-previs-panel] [data-spatial-hint] {
+  background-color: rgba(255, 255, 255, 0.035) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.cc-light-page [data-spatial-previs-panel] .spatialPrevisTrackRail {
+  background-color: rgba(255, 255, 255, 0.025) !important;
+}
+
+.cc-light-page [data-spatial-previs-panel] .spatialPrevisTrackLine {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.cc-light-page [data-spatial-previs-panel] [class*="bg-black/"] {
+  background-color: rgba(0, 0, 0, 0.45) !important;
+}
+
+.cc-light-page [data-spatial-previs-panel] input[type="number"] {
+  background-color: rgba(0, 0, 0, 0.28) !important;
+}
+
+.cc-light-page [data-spatial-previs-panel] [class*="text-white/"],
+.cc-light-page [data-spatial-previs-panel] [style*="color: rgba(255, 255, 255"] {
+  color: rgba(255, 255, 255, 0.76) !important;
+}
+
+.cc-light-page [data-spatial-previs-panel] [class*="border-white/"] {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
 .cc-light-page [style*="color: rgba(255,255,255"],
 .cc-light-page [style*="color: rgba(255, 255, 255"],
 .cc-light-page [style*="color:rgba(255,255,255"],

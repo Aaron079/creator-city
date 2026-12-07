@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { LocalRefEntry } from '@/lib/canvas/localImageImport'
 import type { LocalScriptEntry } from '@/lib/canvas/localScriptImport'
 import { getProxiedMediaUrl } from '@/lib/media/getProxiedMediaUrl'
@@ -14,7 +14,19 @@ interface LocalReferenceStripProps {
   onScriptUpload: (file: File) => void
   onRemoveScript: (inputId: string) => void
   onApplyScript: (text: string) => void
+  onOpenTool: (tool: 'draw-annotation' | 'look-package' | 'character-bible' | 'scene-bible' | 'camera-control') => void
+  onApplyPreset: (promptBlock: string) => void
 }
+
+const LAYOUT_PRESETS = [
+  ['多机位九宫格', '3×3 多机位视角，同一场景与角色保持连续。'],
+  ['剧情推演四宫格', '2×2 剧情四格，按动作发展顺序呈现关键瞬间。'],
+  ['角色脸部三视图', '角色脸部正面、四分之三侧面、侧面三视图，保持五官一致。'],
+  ['角色设定图', '角色设定页，展示正侧背视图、服装层次与关键细节。'],
+  ['场景设定图', '场景设定页，展示主视角、空间关系与重要陈设。'],
+  ['产品设定图', '产品设定页，展示主视图、多角度与材质细节。'],
+  ['25宫格连续分镜', '5×5 连续分镜，保持角色、场景、光线与动作顺序一致。'],
+] as const
 
 function friendlyUploadError(msg: string | undefined): string {
   if (!msg) return '上传失败'
@@ -257,9 +269,12 @@ export function LocalReferenceStrip({
   onScriptUpload,
   onRemoveScript,
   onApplyScript,
+  onOpenTool,
+  onApplyPreset,
 }: LocalReferenceStripProps) {
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const scriptInputRef = useRef<HTMLInputElement | null>(null)
+  const [isLayoutMenuOpen, setIsLayoutMenuOpen] = useState(false)
 
   const showImageSection = nodeKind === 'image' || nodeKind === 'video'
   const showScriptSection = nodeKind === 'text'
@@ -280,7 +295,7 @@ export function LocalReferenceStrip({
     borderRadius: 5,
     border: '1px solid rgba(255,255,255,0.12)',
     background: 'rgba(255,255,255,0.05)',
-    color: 'rgba(255,255,255,0.55)',
+    color: '#c7d0db',
     cursor: 'pointer',
     flexShrink: 0,
     lineHeight: '16px',
@@ -296,6 +311,54 @@ export function LocalReferenceStrip({
         background: 'rgba(255,255,255,0.012)',
       }}
     >
+      <nav aria-label="创作快捷工具" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginBottom: 7 }}>
+        <span style={{ ...labelStyle, marginRight: 3, flexShrink: 0 }}>快捷工具</span>
+        {([
+          ['draw-annotation', '标记'],
+          ['look-package', '风格'],
+          ['character-bible', '角色'],
+          ['scene-bible', '场景'],
+          ['camera-control', '镜头'],
+        ] as const).map(([tool, label]) => (
+          <button
+            key={tool}
+            type="button"
+            onClick={() => onOpenTool(tool)}
+            style={{ ...uploadBtnStyle, padding: '2px 7px', color: '#e0e7ef' }}
+          >
+            {label}
+          </button>
+        ))}
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={isLayoutMenuOpen}
+            onClick={() => setIsLayoutMenuOpen((open) => !open)}
+            style={{ ...uploadBtnStyle, padding: '2px 7px', color: '#e0e7ef' }}
+          >
+            版式⌄
+          </button>
+          {isLayoutMenuOpen ? (
+            <div role="menu" aria-label="出图版式" style={{ position: 'absolute', top: 28, left: 0, zIndex: 40, display: 'grid', width: 208, gap: 2, padding: 6, border: '1px solid rgba(255,255,255,.14)', borderRadius: 10, background: '#171b20', boxShadow: '0 12px 32px rgba(0,0,0,.4)' }}>
+              {LAYOUT_PRESETS.map(([label, promptBlock]) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onApplyPreset(`【出图版式｜${label}】${promptBlock}`)
+                    setIsLayoutMenuOpen(false)
+                  }}
+                  style={{ width: '100%', border: 0, borderRadius: 6, background: 'transparent', padding: '7px 8px', color: '#dce4ed', fontSize: 11, textAlign: 'left', cursor: 'pointer' }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </nav>
       {/* Image reference section */}
       {showImageSection && (
         <div className="canvas-task-reference-section">

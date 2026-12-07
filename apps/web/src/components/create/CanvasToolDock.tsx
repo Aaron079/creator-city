@@ -10,6 +10,7 @@ import {
   Square,
   Text,
   Video,
+  Box,
 } from 'lucide-react'
 import type { VisualCanvasNodeKind } from '@/components/create/CanvasNodeCard'
 import { SettingsHoverMenu } from '@/components/navigation/SettingsHoverMenu'
@@ -20,7 +21,7 @@ interface CanvasToolDockProps {
   onSetAddMenuOpen: (open: boolean) => void
   hasActiveGenerations: boolean
   onStopAllGenerations: () => void
-  onOpenDirectorTool: (tool: 'shot-list-builder' | 'continuity-checker' | 'character-bible' | 'scene-bible' | 'shot-sequencer') => void
+  onOpenDirectorTool: (tool: 'shot-list-builder' | 'continuity-checker' | 'character-bible' | 'scene-bible' | 'shot-sequencer' | 'spatial-previs') => void
   onOpenPromptTool: (tool: 'batch-rewriter') => void
 }
 
@@ -183,6 +184,15 @@ export function CanvasToolDock({
                   >
                     <span className="text-[13px]">🎞</span>
                     <span>镜头编排器</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] text-cyan-200/85 transition hover:bg-cyan-500/[0.07] hover:text-cyan-100"
+                    onClick={() => { setOpenMenu(null); onOpenDirectorTool('spatial-previs') }}
+                  >
+                    <Box size={14} />
+                    <span>空间预演</span>
+                    <span className="ml-auto text-[9px] text-white/35">3D</span>
                   </button>
                 </motion.div>
               ) : null}

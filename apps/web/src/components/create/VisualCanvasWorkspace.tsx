@@ -2,6 +2,7 @@
 
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import dynamic from 'next/dynamic'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CanvasFlowEdge } from '@/components/create/CanvasFlowEdge'
 import { type CanvasNodePreviewType, type VisualCanvasNode as CanvasNodeCardNode, type VisualCanvasNodeKind } from '@/components/create/CanvasNodeCard'
@@ -76,6 +77,9 @@ import {
   type StoryboardReferenceUploadedAsset,
 } from '@/components/create/StoryboardReferenceExtractorPanel'
 import { mergeAnnotationMetadata, type CanvasAnnotationState } from '@/lib/canvas/annotationMetadata'
+import { createDefaultSpatialPrevis, normalizeSpatialPrevis, type SpatialPrevisState } from '@/lib/spatial-previs-lite/state'
+
+const SpatialPrevisPanel = dynamic(() => import('@/components/create/spatial-previs-lite/SpatialPrevisPanel'), { ssr: false })
 
 // ─── Asset Transform capability cache (module-level, session-scoped) ──────────
 // Fetched once per page session from GET /api/asset-transform.
@@ -2645,9 +2649,16 @@ export function VisualCanvasWorkspace({
   const [projectTitleSaving, setProjectTitleSaving] = useState(false)
   const [projectTitleError, setProjectTitleError] = useState('')
   const [projectSwitcherOpen, setProjectSwitcherOpen] = useState(false)
+  const [projectSwitcherQuery, setProjectSwitcherQuery] = useState('')
   const [projectSwitcherLoading, setProjectSwitcherLoading] = useState(false)
   const [projectSwitcherError, setProjectSwitcherError] = useState('')
   const [canvasProjects, setCanvasProjects] = useState<CanvasProjectOption[]>([])
+  const filteredCanvasProjects = useMemo(() => {
+    const query = projectSwitcherQuery.trim().toLocaleLowerCase()
+    return query
+      ? canvasProjects.filter((project) => (project.title || '未命名项目').toLocaleLowerCase().includes(query))
+      : canvasProjects
+  }, [canvasProjects, projectSwitcherQuery])
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('opening')
   const [saveMessage, setSaveMessage] = useState('')
   const [draftRestorePrompt, setDraftRestorePrompt] = useState<DraftRestorePrompt | null>(null)
@@ -2680,6 +2691,8 @@ export function VisualCanvasWorkspace({
   const [isKeyframeExtractorOpen, setIsKeyframeExtractorOpen] = useState(false)
   const [isShotListBuilderOpen, setIsShotListBuilderOpen] = useState(false)
   const [isShotSequencerOpen, setIsShotSequencerOpen] = useState(false)
+  const [spatialPrevis, setSpatialPrevis] = useState<SpatialPrevisState | null>(null)
+  const spatialPrevisRef = useRef<SpatialPrevisState | null>(null)
   const [cloudShotSequence, setCloudShotSequence] = useState<ShotSequenceState | null>(null)
   const [isContinuityCheckerOpen, setIsContinuityCheckerOpen] = useState(false)
   const [isCharacterBibleOpen, setIsCharacterBibleOpen] = useState(false)
@@ -3200,6 +3213,14 @@ export function VisualCanvasWorkspace({
       case 'keyframe-extractor': setIsKeyframeExtractorOpen(true); break
       case 'shot-list-builder':  setIsShotListBuilderOpen(true); break
       case 'shot-sequencer':     setIsShotSequencerOpen(true); break
+      case 'spatial-previs':
+        {
+          const next = spatialPrevis?.projectId === projectId ? spatialPrevis : createDefaultSpatialPrevis(projectId)
+          spatialPrevisRef.current = next
+          setSpatialPrevis(next)
+        }
+        setIsShotSequencerOpen(false)
+        break
       case 'continuity-checker': setIsContinuityCheckerOpen(true); break
       case 'character-bible':    setIsCharacterBibleOpen(true); break
       case 'scene-bible':        setIsSceneBibleOpen(true); break
@@ -3221,7 +3242,7 @@ export function VisualCanvasWorkspace({
         }
         break
     }
-  }, [dismissInspectorForOverlay, resetCanvasModalStates])
+  }, [dismissInspectorForOverlay, projectId, resetCanvasModalStates, spatialPrevis])
 
   const openGenerationDialog = useCallback(
     (nodeId: string) => { openCanvasPanel('generation', { nodeId }) },
@@ -3725,6 +3746,7 @@ export function VisualCanvasWorkspace({
           deletedNodeIds: submittedDeletedNodeIds,
           deletedEdgeIds: submittedDeletedEdgeIds,
           baseUpdatedAt: serverSaveVersionRef.current,
+          ...(spatialPrevisRef.current ? { workflowMetadata: { spatialPrevisLite: spatialPrevisRef.current } } : {}),
         }),
       })
       lastResponseStatus = response.status
@@ -4157,6 +4179,10 @@ export function VisualCanvasWorkspace({
           setCharacterBible(loadCharacterBible(ensureData.project.id, ensureData.workflow.metadataJson))
           setSceneBible(loadSceneBible(ensureData.project.id, ensureData.workflow.metadataJson))
           setCloudShotSequence(parseShotSequenceFromWorkflowMetadata(ensureData.workflow.metadataJson))
+          const savedPrevis = metadataRecord(ensureData.workflow.metadataJson).spatialPrevisLite
+          const normalizedPrevis = savedPrevis ? normalizeSpatialPrevis(savedPrevis, ensureData.project.id) : null
+          setSpatialPrevis(normalizedPrevis)
+          spatialPrevisRef.current = normalizedPrevis
           try {
             window.localStorage.setItem('creator-city:last-project-id', ensureData.project.id)
             if (ensureData.workflow?.id) window.localStorage.setItem('creator-city:last-workflow-id', ensureData.workflow.id)
@@ -4247,6 +4273,10 @@ export function VisualCanvasWorkspace({
         setCharacterBible(loadCharacterBible(resolvedProjectId, data.workflow?.metadataJson))
         setSceneBible(loadSceneBible(resolvedProjectId, data.workflow?.metadataJson))
         setCloudShotSequence(parseShotSequenceFromWorkflowMetadata(data.workflow?.metadataJson))
+        const savedPrevis = metadataRecord(data.workflow?.metadataJson).spatialPrevisLite
+        const normalizedPrevis = savedPrevis ? normalizeSpatialPrevis(savedPrevis, resolvedProjectId) : null
+        setSpatialPrevis(normalizedPrevis)
+        spatialPrevisRef.current = normalizedPrevis
 
         // Persist so next visit to /create (without ?projectId) reopens this project
         try {
@@ -10513,8 +10543,10 @@ export function VisualCanvasWorkspace({
   const handleToggleProjectSwitcher = useCallback(async () => {
     if (projectSwitcherOpen) {
       setProjectSwitcherOpen(false)
+      setProjectSwitcherQuery('')
       return
     }
+    setProjectSwitcherQuery('')
     setProjectSwitcherOpen(true)
     setProjectSwitcherError('')
     if (canvasProjects.length) return
@@ -10545,6 +10577,7 @@ export function VisualCanvasWorkspace({
       // Project navigation still works without localStorage.
     }
     setProjectSwitcherOpen(false)
+    setProjectSwitcherQuery('')
     router.push(`/create?projectId=${encodeURIComponent(nextProjectId)}`)
   }, [handleCanvasShellNavigation, projectId, router, workflowId])
 
@@ -11080,12 +11113,27 @@ export function VisualCanvasWorkspace({
                     </button>
                     {projectSwitcherOpen ? (
                       <div className={canvasStyles.projectSwitcherMenu} role="menu" aria-label="切换项目">
+                        <div className={canvasStyles.projectSwitcherHeading}>
+                          <span>切换项目</span>
+                          <span>{projectSwitcherLoading ? '加载中' : `${filteredCanvasProjects.length} / ${canvasProjects.length}`}</span>
+                        </div>
+                        <input
+                          type="search"
+                          aria-label="搜索项目"
+                          placeholder="搜索已加载的项目"
+                          value={projectSwitcherQuery}
+                          onChange={(event) => setProjectSwitcherQuery(event.target.value)}
+                          className={canvasStyles.projectSwitcherSearch}
+                        />
                         {projectSwitcherLoading ? <div className={canvasStyles.projectSwitcherMessage}>正在加载项目…</div> : null}
                         {projectSwitcherError ? <div className={canvasStyles.projectSwitcherMessage} role="status">{projectSwitcherError}</div> : null}
                         {!projectSwitcherLoading && !projectSwitcherError && canvasProjects.length === 0
                           ? <div className={canvasStyles.projectSwitcherMessage}>没有可切换的项目</div>
                           : null}
-                        {canvasProjects.map((project) => (
+                        {!projectSwitcherLoading && !projectSwitcherError && canvasProjects.length > 0 && filteredCanvasProjects.length === 0
+                          ? <div className={canvasStyles.projectSwitcherMessage}>没有匹配的项目</div>
+                          : null}
+                        {filteredCanvasProjects.map((project) => (
                           <button
                             key={project.id}
                             type="button"
@@ -11295,6 +11343,7 @@ export function VisualCanvasWorkspace({
           else if (tool === 'character-bible') openCanvasPanel('character-bible')
           else if (tool === 'scene-bible') openCanvasPanel('scene-bible')
           else if (tool === 'shot-sequencer') openCanvasPanel('shot-sequencer')
+          else if (tool === 'spatial-previs') openCanvasPanel('spatial-previs')
         }}
         onOpenPromptTool={(tool) => {
           if (tool === 'batch-rewriter') openCanvasPanel('batch-rewriter')
@@ -12863,6 +12912,18 @@ export function VisualCanvasWorkspace({
       {/* Portal root for provider panel — outside canvas-node-dialog so the panel escapes overflowY:auto clipping */}
       <div ref={setPanelPortalTarget} style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 89 }} />
 
+      {activeCanvasModal === 'spatial-previs' && spatialPrevis ? (
+        <SpatialPrevisPanel
+          state={spatialPrevis}
+          onChange={(next) => {
+            spatialPrevisRef.current = next
+            setSpatialPrevis(next)
+          }}
+          onSave={() => { void saveCanvasRef.current() }}
+          onClose={closeCanvasPanel}
+        />
+      ) : null}
+
       {editingNode && nodeDialogStyle ? (
         <div
           className={`canvas-node-dialog create-floating-console${nodeTaskDialogCompactControls ? ' is-compact-fixed-controls' : ''}`}
@@ -12887,6 +12948,13 @@ export function VisualCanvasWorkspace({
               onScriptUpload={(file) => { void handleDialogScriptUpload(file) }}
               onRemoveScript={handleDialogScriptRemove}
               onApplyScript={handleDialogScriptApply}
+              onOpenTool={(tool) => {
+                if (tool === 'camera-control') openNodeScopedTool('camera-control', editingNode)
+                else openCanvasPanel(tool)
+              }}
+              onApplyPreset={(promptBlock) => {
+                handlePromptChange(canvasPrompt.trim() ? `${canvasPrompt.trim()}\n\n${promptBlock}` : promptBlock)
+              }}
             />
           </div>
           <CanvasPromptBox
