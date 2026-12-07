@@ -1,6 +1,7 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { LocalRefEntry } from '@/lib/canvas/localImageImport'
 import type { LocalScriptEntry } from '@/lib/canvas/localScriptImport'
 import { getProxiedMediaUrl } from '@/lib/media/getProxiedMediaUrl'
@@ -274,7 +275,46 @@ export function LocalReferenceStrip({
 }: LocalReferenceStripProps) {
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const scriptInputRef = useRef<HTMLInputElement | null>(null)
+  const layoutButtonRef = useRef<HTMLButtonElement | null>(null)
   const [isLayoutMenuOpen, setIsLayoutMenuOpen] = useState(false)
+  const [layoutMenuPosition, setLayoutMenuPosition] = useState({ left: 12, top: 12 })
+
+  const updateLayoutMenuPosition = useCallback(() => {
+    const rect = layoutButtonRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const menuWidth = 220
+    const menuHeight = Math.min(260, window.innerHeight - 24)
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12))
+    const belowSpace = window.innerHeight - rect.bottom - 12
+    const top = belowSpace >= menuHeight ? rect.bottom + 4 : Math.max(12, rect.top - menuHeight - 4)
+    setLayoutMenuPosition({ left, top })
+  }, [])
+
+  useEffect(() => {
+    if (!isLayoutMenuOpen) return
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      const target = event.target
+      const menu = document.getElementById('canvas-layout-presets-menu')
+      if (target instanceof Node && !layoutButtonRef.current?.contains(target) && !menu?.contains(target)) {
+        setIsLayoutMenuOpen(false)
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsLayoutMenuOpen(false)
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsidePointer, true)
+    document.addEventListener('keydown', closeOnEscape)
+    window.addEventListener('resize', updateLayoutMenuPosition)
+    window.addEventListener('scroll', updateLayoutMenuPosition, true)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer, true)
+      document.removeEventListener('keydown', closeOnEscape)
+      window.removeEventListener('resize', updateLayoutMenuPosition)
+      window.removeEventListener('scroll', updateLayoutMenuPosition, true)
+    }
+  }, [isLayoutMenuOpen, updateLayoutMenuPosition])
 
   const showImageSection = nodeKind === 'image' || nodeKind === 'video'
   const showScriptSection = nodeKind === 'text'
@@ -331,16 +371,24 @@ export function LocalReferenceStrip({
         ))}
         <div style={{ position: 'relative', flexShrink: 0 }}>
           <button
+            ref={layoutButtonRef}
             type="button"
             aria-haspopup="menu"
             aria-expanded={isLayoutMenuOpen}
-            onClick={() => setIsLayoutMenuOpen((open) => !open)}
+            onClick={() => {
+              if (isLayoutMenuOpen) {
+                setIsLayoutMenuOpen(false)
+              } else {
+                updateLayoutMenuPosition()
+                setIsLayoutMenuOpen(true)
+              }
+            }}
             style={{ ...uploadBtnStyle, padding: '2px 7px', color: '#e0e7ef' }}
           >
             版式⌄
           </button>
-          {isLayoutMenuOpen ? (
-            <div role="menu" aria-label="出图版式" style={{ position: 'absolute', top: 28, left: 0, zIndex: 40, display: 'grid', width: 208, gap: 2, padding: 6, border: '1px solid rgba(255,255,255,.14)', borderRadius: 10, background: '#171b20', boxShadow: '0 12px 32px rgba(0,0,0,.4)' }}>
+          {isLayoutMenuOpen && typeof document !== 'undefined' ? createPortal(
+            <div id="canvas-layout-presets-menu" role="menu" aria-label="出图版式" style={{ position: 'fixed', top: layoutMenuPosition.top, left: layoutMenuPosition.left, zIndex: 1600, display: 'grid', boxSizing: 'border-box', width: 220, maxHeight: 'calc(100vh - 24px)', overflowY: 'auto', gap: 2, padding: 6, border: '1px solid rgba(255,255,255,.14)', borderRadius: 10, background: '#171b20', boxShadow: '0 12px 32px rgba(0,0,0,.4)' }}>
               {LAYOUT_PRESETS.map(([label, promptBlock]) => (
                 <button
                   key={label}
@@ -355,7 +403,8 @@ export function LocalReferenceStrip({
                   {label}
                 </button>
               ))}
-            </div>
+            </div>,
+            document.body,
           ) : null}
         </div>
       </nav>

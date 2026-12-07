@@ -221,6 +221,8 @@ function harnessSource() {
               onScriptUpload() {},
               onRemoveScript() { removeCount += 1 },
               onApplyScript() { applyCount += 1 },
+              onOpenTool() {},
+              onApplyPreset() { applyCount += 1 },
             }),
           ),
           React.createElement(CanvasPromptBox, {
@@ -625,6 +627,26 @@ test('renders the approved creative-workbench stack with compact one-line rails'
   if (process.env.CANVAS_TASK_DIALOG_SCREENSHOT) {
     await page.screenshot({ path: process.env.CANVAS_TASK_DIALOG_SCREENSHOT })
   }
+  await page.close()
+})
+
+test('keeps layout presets outside the clipped task rail and selectable', async () => {
+  const page = await renderScenario('image-done', 300, 390)
+  const layoutButton = page.getByRole('button', { name: '版式⌄' })
+  await layoutButton.scrollIntoViewIfNeeded()
+  await layoutButton.click()
+
+  const menu = page.getByRole('menu', { name: '出图版式' })
+  await menu.waitFor({ state: 'visible' })
+  assert.equal(await menu.evaluate((element) => element.closest('#fixed-top')), null)
+  const menuBox = await menu.boundingBox()
+  assert.ok(menuBox)
+  assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= 390, `menu escaped horizontally: ${JSON.stringify(menuBox)}`)
+  assert.ok(menuBox.y >= 0 && menuBox.y + menuBox.height <= 300, `menu escaped vertically: ${JSON.stringify(menuBox)}`)
+
+  await menu.getByRole('menuitem', { name: '多机位九宫格' }).click()
+  assert.equal(await page.getByRole('menu', { name: '出图版式' }).count(), 0)
+  assert.equal(await harnessCount(page, 'applyCount'), 1)
   await page.close()
 })
 

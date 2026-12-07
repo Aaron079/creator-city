@@ -185,19 +185,30 @@ export function CanvasToolDock({
                     <span className="text-[13px]">🎞</span>
                     <span>镜头编排器</span>
                   </button>
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] text-cyan-200/85 transition hover:bg-cyan-500/[0.07] hover:text-cyan-100"
-                    onClick={() => { setOpenMenu(null); onOpenDirectorTool('spatial-previs') }}
-                  >
-                    <Box size={14} />
-                    <span>空间预演</span>
-                    <span className="ml-auto text-[9px] text-white/35">3D</span>
-                  </button>
                 </motion.div>
               ) : null}
             </AnimatePresence>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOpenMenu(null)
+              onSetAddMenuOpen(false)
+              onOpenDirectorTool('spatial-previs')
+            }}
+            className="canvas-toolbar-button"
+            style={{ color: 'rgba(165,243,252,.9)' }}
+            title="空间预演 · 3D"
+            aria-label="空间预演 3D"
+            data-no-node-drag="true"
+          >
+            <span className="relative inline-flex">
+              <Box size={20} strokeWidth={2.1} />
+              <span className="absolute -right-2 -top-2 rounded bg-cyan-200 px-1 text-[7px] font-bold leading-[11px] text-slate-950">3D</span>
+            </span>
+            <span className="canvas-hover-tooltip" aria-hidden="true">空间预演 · 3D</span>
+          </button>
 
           {/* Prompt tools group */}
           <div className="relative">
