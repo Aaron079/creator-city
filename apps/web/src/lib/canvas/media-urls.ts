@@ -1,6 +1,7 @@
 import { filterRenderableMediaUrlSources } from '@/lib/media/renderable-url'
 
 type MediaNodeLike = {
+  assetId?: string | null
   resultImageUrl?: string | null
   resultVideoUrl?: string | null
   preview?: {
@@ -100,6 +101,7 @@ export function getNodeImageUrlSources(node?: MediaNodeLike | null): MediaUrlSou
     ['metadata.downloadUrl', stringValue(metadata.downloadUrl)],
     ['metadata.mediaUrl', stringValue(metadata.mediaUrl)],
     ['metadata.image_url', stringValue(metadata.image_url)],
+    ['asset.file', node.assetId ? `/api/assets/${encodeURIComponent(node.assetId)}/file` : ''],
   ]
   return filterRenderableMediaUrlSources(uniqueSources(candidates))
 }

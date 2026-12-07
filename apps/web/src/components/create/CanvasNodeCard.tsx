@@ -1298,9 +1298,8 @@ function failureDiagnosis(args: {
     canRecover,
   })
 
-  if (!hasPrompt && (
+  if (!hasPrompt && !assetId && (
     isTerminalRecoveryReason(reason)
-    || !assetId
     || reason === 'old_url_expired'
     || reason === 'provider_media_download_failed'
     || reason === 'provider_invalid_parameter'

@@ -359,6 +359,8 @@ interface VisualCanvasWorkspaceProps {
 
 type SaveStatus = 'idle' | 'opening' | 'dirty' | 'saving' | 'saved' | 'failed' | 'local-draft' | 'restored-draft'
 
+type CanvasProjectOption = { id: string; title: string }
+
 interface CanvasLoadResponse {
   success?: boolean
   errorCode?: string
@@ -2642,6 +2644,10 @@ export function VisualCanvasWorkspace({
   const [projectTitleEditing, setProjectTitleEditing] = useState(false)
   const [projectTitleSaving, setProjectTitleSaving] = useState(false)
   const [projectTitleError, setProjectTitleError] = useState('')
+  const [projectSwitcherOpen, setProjectSwitcherOpen] = useState(false)
+  const [projectSwitcherLoading, setProjectSwitcherLoading] = useState(false)
+  const [projectSwitcherError, setProjectSwitcherError] = useState('')
+  const [canvasProjects, setCanvasProjects] = useState<CanvasProjectOption[]>([])
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('opening')
   const [saveMessage, setSaveMessage] = useState('')
   const [draftRestorePrompt, setDraftRestorePrompt] = useState<DraftRestorePrompt | null>(null)
@@ -10504,6 +10510,44 @@ export function VisualCanvasWorkspace({
     return true
   }, [flushLocalSnapshot, guardStoryboardDirectorNavigation])
 
+  const handleToggleProjectSwitcher = useCallback(async () => {
+    if (projectSwitcherOpen) {
+      setProjectSwitcherOpen(false)
+      return
+    }
+    setProjectSwitcherOpen(true)
+    setProjectSwitcherError('')
+    if (canvasProjects.length) return
+
+    setProjectSwitcherLoading(true)
+    try {
+      const response = await fetch('/api/projects?limit=50&sort=lastOpenedAt&scope=owned', {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      })
+      const data = await response.json().catch(() => ({})) as { projects?: CanvasProjectOption[]; message?: string }
+      if (!response.ok) throw new Error(data.message || '项目列表加载失败。')
+      setCanvasProjects(Array.isArray(data.projects) ? data.projects : [])
+    } catch (error) {
+      setProjectSwitcherError(error instanceof Error ? error.message : '项目列表加载失败。')
+    } finally {
+      setProjectSwitcherLoading(false)
+    }
+  }, [canvasProjects.length, projectSwitcherOpen])
+
+  const handleSwitchCanvasProject = useCallback((nextProjectId: string) => {
+    if (!nextProjectId || nextProjectId === projectId || !handleCanvasShellNavigation()) return
+    try {
+      if (projectId) window.localStorage.setItem('creator-city:last-project-id', projectId)
+      if (workflowId) window.localStorage.setItem('creator-city:last-workflow-id', workflowId)
+    } catch {
+      // Project navigation still works without localStorage.
+    }
+    setProjectSwitcherOpen(false)
+    router.push(`/create?projectId=${encodeURIComponent(nextProjectId)}`)
+  }, [handleCanvasShellNavigation, projectId, router, workflowId])
+
   const nodeTaskDialogMeasurementKey = activeNodeContextCategory === 'task'
     ? editingNode?.id ?? null
     : null
@@ -11021,18 +11065,57 @@ export function VisualCanvasWorkspace({
                   {projectTitleError ? <span className="canvas-title-edit-error">{projectTitleError}</span> : null}
                 </form>
               ) : (
-                <button
-                  type="button"
-                  className="canvas-project-title-button"
-                  onClick={() => {
-                    setProjectTitleDraft(loadedProjectTitle)
-                    setProjectTitleError('')
-                    setProjectTitleEditing(true)
-                  }}
-                  title="编辑项目名称"
-                >
-                  {loadedProjectTitle || 'Untitled Project'}
-                </button>
+                <>
+                  <div className={canvasStyles.projectSwitcher}>
+                    <button
+                      type="button"
+                      className={canvasStyles.projectSwitcherTrigger}
+                      aria-expanded={projectSwitcherOpen}
+                      aria-haspopup="menu"
+                      onClick={() => void handleToggleProjectSwitcher()}
+                      title="切换项目"
+                    >
+                      <span className="canvas-project-title-button">{loadedProjectTitle || 'Untitled Project'}</span>
+                      <span aria-hidden="true">⌄</span>
+                    </button>
+                    {projectSwitcherOpen ? (
+                      <div className={canvasStyles.projectSwitcherMenu} role="menu" aria-label="切换项目">
+                        {projectSwitcherLoading ? <div className={canvasStyles.projectSwitcherMessage}>正在加载项目…</div> : null}
+                        {projectSwitcherError ? <div className={canvasStyles.projectSwitcherMessage} role="status">{projectSwitcherError}</div> : null}
+                        {!projectSwitcherLoading && !projectSwitcherError && canvasProjects.length === 0
+                          ? <div className={canvasStyles.projectSwitcherMessage}>没有可切换的项目</div>
+                          : null}
+                        {canvasProjects.map((project) => (
+                          <button
+                            key={project.id}
+                            type="button"
+                            role="menuitem"
+                            className={canvasStyles.projectSwitcherItem}
+                            aria-current={project.id === projectId ? 'page' : undefined}
+                            disabled={project.id === projectId}
+                            onClick={() => handleSwitchCanvasProject(project.id)}
+                            title={project.title}
+                          >
+                            <span>{project.title || '未命名项目'}</span>
+                            {project.id === projectId ? <span aria-hidden="true">✓</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className="canvas-project-title-button"
+                    onClick={() => {
+                      setProjectTitleDraft(loadedProjectTitle)
+                      setProjectTitleError('')
+                      setProjectTitleEditing(true)
+                    }}
+                    title="编辑项目名称"
+                  >
+                    编辑名称
+                  </button>
+                </>
               )}
             </span>
           </div>
