@@ -4,11 +4,31 @@ import { createDefaultSpatialPrevis } from './state'
 import {
   insertActorKeyframe,
   insertCameraKeyframe,
+  moveActorKeyframeOnFloor,
+  moveCameraKeyframeOnFloor,
   patchActorKeyframe,
   patchCameraKeyframe,
   removeActorKeyframe,
   removeCameraKeyframe,
 } from './editing'
+
+test('moving one actor point on the floor changes no camera points or other actor points', () => {
+  const state = createDefaultSpatialPrevis('project-1')
+  const moved = moveActorKeyframeOnFloor(state, 'actor-1-mid', 2.4, -1.3)
+
+  assert.deepEqual(moved.actor.keyframes[1]?.position, { x: 2.4, y: 0, z: -1.3 })
+  assert.equal(moved.actor.keyframes[0], state.actor.keyframes[0])
+  assert.equal(moved.camera, state.camera)
+})
+
+test('moving one camera point on the floor preserves its aim and the entire actor track', () => {
+  const state = createDefaultSpatialPrevis('project-1')
+  const moved = moveCameraKeyframeOnFloor(state, 'camera-1-mid', 2.4, -1.3)
+
+  assert.deepEqual(moved.camera.keyframes[1]?.position, { x: 2.4, y: 2.3, z: -1.3 })
+  assert.deepEqual(moved.camera.keyframes[1]?.target, state.camera.keyframes[1]?.target)
+  assert.equal(moved.actor, state.actor)
+})
 
 test('patchActorKeyframe preserves stable ids and clones only the edited point and track', () => {
   const state = createDefaultSpatialPrevis('project-1')

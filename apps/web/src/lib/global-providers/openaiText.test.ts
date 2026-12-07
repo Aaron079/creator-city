@@ -5,7 +5,7 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildSystemPrompt } from './openaiText'
+import { buildSystemPrompt, generateOpenAITextAgent } from './openaiText'
 
 describe('buildSystemPrompt', () => {
   test('generic mode returns generic prompt', () => {
@@ -28,6 +28,32 @@ describe('buildSystemPrompt', () => {
   test('asset_analysis mode returns analysis instruction', () => {
     const prompt = buildSystemPrompt('asset_analysis')
     assert.ok(prompt.includes('素材') || prompt.includes('分析'), 'should mention analysis')
+  })
+
+  test('spatial_director mode returns fixed structured planning rules', () => {
+    const prompt = buildSystemPrompt('spatial_director')
+    assert.ok(prompt.includes('纯 JSON'))
+    assert.ok(prompt.includes('摄影机'))
+    assert.ok(prompt.includes('actionClipId'))
+  })
+
+  test('spatial_director ignores a client supplied system prompt', async () => {
+    const originalKey = process.env.OPENAI_API_KEY
+    const originalFetch = globalThis.fetch
+    process.env.OPENAI_API_KEY = 'test-key'
+    globalThis.fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> }
+      assert.notEqual(body.messages[0]?.content, 'client override')
+      assert.ok(body.messages[0]?.content.includes('空间预演导演 Agent'))
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), { status: 200 })
+    }
+    try {
+      await generateOpenAITextAgent({ prompt: 'plan', mode: 'spatial_director', systemPrompt: 'client override' })
+    } finally {
+      globalThis.fetch = originalFetch
+      if (originalKey === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = originalKey
+    }
   })
 
   test('undefined mode returns generic prompt', () => {

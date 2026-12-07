@@ -10,6 +10,7 @@ export type GlobalTextAgentMode =
   | 'prompt_optimize'
   | 'storyboard'
   | 'asset_analysis'
+  | 'spatial_director'
   | 'generic'
 
 export type GlobalTextAgentInput = {

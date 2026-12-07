@@ -73,6 +73,18 @@ export function patchCameraKeyframe(
   }
 }
 
+export function moveActorKeyframeOnFloor(state: SpatialPrevisState, id: string, x: number, z: number): SpatialPrevisState {
+  const frame = state.actor.keyframes.find((point) => point.id === id)
+  if (!frame) throw new Error(`Keyframe not found: ${id}`)
+  return patchActorKeyframe(state, id, { position: { ...frame.position, x, z } })
+}
+
+export function moveCameraKeyframeOnFloor(state: SpatialPrevisState, id: string, x: number, z: number): SpatialPrevisState {
+  const frame = state.camera.keyframes.find((point) => point.id === id)
+  if (!frame) throw new Error(`Keyframe not found: ${id}`)
+  return patchCameraKeyframe(state, id, { position: { ...frame.position, x, z } })
+}
+
 export function insertActorKeyframe(state: SpatialPrevisState, id: string, timeSec: number): SpatialPrevisState {
   const frames = state.actor.keyframes
   assertUniqueIds(frames, id)

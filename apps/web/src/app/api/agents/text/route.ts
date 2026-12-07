@@ -20,7 +20,7 @@ const MAX_PROMPT_LENGTH = 8_000
 const MAX_CONTEXT_LENGTH = 2_000
 const MAX_SYSTEM_PROMPT_LENGTH = 2_000
 
-const VALID_MODES: GlobalTextAgentMode[] = ['prompt_optimize', 'storyboard', 'asset_analysis', 'generic']
+const VALID_MODES: GlobalTextAgentMode[] = ['prompt_optimize', 'storyboard', 'asset_analysis', 'spatial_director', 'generic']
 
 function err(errorCode: string, message: string, status = 400) {
   return NextResponse.json({ success: false, errorCode, message }, { status })
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       ? (rawMode as GlobalTextAgentMode)
       : undefined
 
-  const systemPrompt = typeof b.systemPrompt === 'string'
+  const systemPrompt = rawMode !== 'spatial_director' && typeof b.systemPrompt === 'string'
     ? b.systemPrompt.slice(0, MAX_SYSTEM_PROMPT_LENGTH)
     : undefined
 

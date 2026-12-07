@@ -3,12 +3,14 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Line } from '@react-three/drei/core/Line'
 import { OrbitControls } from '@react-three/drei/core/OrbitControls'
-import { Camera, Clapperboard, Crosshair, Pause, Play, X } from 'lucide-react'
+import { Camera, Clapperboard, Crosshair, Pause, Play, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plane, Vector3, type Group, type PerspectiveCamera } from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
-import type { SpatialActorKeyframe, SpatialCameraKeyframe, SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
+import type { SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { resizeSpatialPrevisDuration, sampleTrack } from '@/lib/spatial-previs-lite/state'
+import { insertActorKeyframe, insertCameraKeyframe, moveActorKeyframeOnFloor, moveCameraKeyframeOnFloor, patchActorKeyframe, patchCameraKeyframe, removeActorKeyframe, removeCameraKeyframe } from '@/lib/spatial-previs-lite/editing'
+import SpatialDirectorAgent from './SpatialDirectorAgent'
 
 type Props = {
   state: SpatialPrevisState
@@ -18,20 +20,18 @@ type Props = {
 }
 
 type DragKind = 'actor' | 'camera'
+type SpatialSelection = { track: DragKind; keyframeId: string } | null
 type DragEvent = ThreeEvent<PointerEvent>
 
 function vec(value: SpatialVec3): [number, number, number] {
   return [value.x, value.y, value.z]
 }
 
-function StudioRoom({ actor, showCamera = true, cameraPosition, cameraTarget, onDragStart, onDragMove, onDragEnd }: {
+function StudioRoom({ actor, showCamera = true, cameraPosition, cameraTarget }: {
   actor: SpatialVec3
   showCamera?: boolean
   cameraPosition?: SpatialVec3
   cameraTarget?: SpatialVec3
-  onDragStart?: (kind: DragKind, event: DragEvent) => void
-  onDragMove?: (event: DragEvent) => void
-  onDragEnd?: (event: DragEvent) => void
 }) {
   return (
     <>
@@ -139,32 +139,16 @@ function StudioRoom({ actor, showCamera = true, cameraPosition, cameraTarget, on
         )))}
       </group>
       {showCamera && cameraPosition && cameraTarget ? (
-        <CameraMarker
-          position={cameraPosition}
-          target={cameraTarget}
-          onPointerDown={onDragStart ? (event) => onDragStart('camera', event) : undefined}
-          onPointerMove={onDragMove}
-          onPointerUp={onDragEnd}
-        />
+        <CameraMarker position={cameraPosition} target={cameraTarget} />
       ) : null}
-      <Character
-        position={actor}
-        onPointerDown={onDragStart ? (event) => onDragStart('actor', event) : undefined}
-        onPointerMove={onDragMove}
-        onPointerUp={onDragEnd}
-      />
+      <Character position={actor} />
     </>
   )
 }
 
-function Character({ position, onPointerDown, onPointerMove, onPointerUp }: {
-  position: SpatialVec3
-  onPointerDown?: (event: DragEvent) => void
-  onPointerMove?: (event: DragEvent) => void
-  onPointerUp?: (event: DragEvent) => void
-}) {
+function Character({ position }: { position: SpatialVec3 }) {
   return (
-    <group position={vec(position)} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+    <group position={vec(position)}>
       <mesh position={[0, 1.42, 0]} castShadow>
         <capsuleGeometry args={[0.2, 0.74, 8, 16]} />
         <meshStandardMaterial color="#438e8b" roughness={0.48} metalness={0.04} />
@@ -193,17 +177,14 @@ function Character({ position, onPointerDown, onPointerMove, onPointerUp }: {
   )
 }
 
-function CameraMarker({ position, target, onPointerDown, onPointerMove, onPointerUp }: {
+function CameraMarker({ position, target }: {
   position: SpatialVec3
   target: SpatialVec3
-  onPointerDown?: (event: DragEvent) => void
-  onPointerMove?: (event: DragEvent) => void
-  onPointerUp?: (event: DragEvent) => void
 }) {
   const ref = useRef<Group>(null)
   useFrame(() => ref.current?.lookAt(...vec(target)))
   return (
-    <group position={vec(position)} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+    <group position={vec(position)}>
       <group ref={ref}>
         <mesh castShadow>
           <boxGeometry args={[0.42, 0.32, 0.5]} />
@@ -242,28 +223,34 @@ function CameraPreviewRig({ position, target, focalLengthMm }: { position: Spati
   return null
 }
 
-function KeyframeTrack({ label, color, keyframes, duration, time, onSelect }: {
+function KeyframeTrack({ track, label, color, keyframes, duration, selection, onSelect, onAdd, time }: {
+  track: DragKind
   label: string
   color: string
   keyframes: Array<{ id: string; timeSec: number }>
   duration: number
+  selection: SpatialSelection
+  onSelect: (id: string, time: number) => void
+  onAdd: () => void
   time: number
-  onSelect: (time: number) => void
 }) {
   return (
-    <div className="grid grid-cols-[72px_1fr] items-center gap-3" data-spatial-track={label}>
-      <span className="text-[11px] text-white/55">{label}</span>
+    <div className="grid grid-cols-[88px_1fr] items-center gap-2" data-spatial-track={label}>
+      <div className="flex items-center justify-between gap-1"><span className="text-[10px] text-white/55">{label}</span><button type="button" aria-label={`添加${label}关键点`} title="在当前时间添加点位" disabled={keyframes.some((frame) => Math.abs(frame.timeSec - time) < 0.05)} onClick={onAdd} className="grid h-5 w-5 place-items-center rounded text-white/45 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-25"><Plus size={11} /></button></div>
       <div className="spatialPrevisTrackRail relative h-8 rounded-md border border-white/[0.08] bg-white/[0.025]" style={{ backgroundColor: 'rgba(255,255,255,.025)', borderColor: 'rgba(255,255,255,.08)' }}>
         <div className="spatialPrevisTrackLine absolute left-2 right-2 top-1/2 h-px -translate-y-1/2 bg-white/10" />
         {keyframes.map((frame, index) => (
           <button
             key={frame.id}
             type="button"
+            data-track-keyframe={track}
+            data-keyframe-id={frame.id}
+            aria-pressed={selection?.track === track && selection.keyframeId === frame.id}
             aria-label={`${label}关键帧 ${index + 1}，${frame.timeSec.toFixed(1)} 秒`}
             title={`${frame.timeSec.toFixed(1)} 秒`}
-            onClick={() => onSelect(frame.timeSec)}
+            onClick={() => onSelect(frame.id, frame.timeSec)}
             className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white/50 bg-[#10151b] transition hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            style={{ left: `${(frame.timeSec / duration) * 100}%`, borderColor: color, backgroundColor: '#10151b', boxShadow: frame.timeSec === time ? `0 0 0 3px ${color}44` : undefined }}
+            style={{ left: `${(frame.timeSec / duration) * 100}%`, borderColor: color, backgroundColor: '#10151b', boxShadow: selection?.track === track && selection.keyframeId === frame.id ? `0 0 0 3px ${color}66` : undefined }}
           />
         ))}
       </div>
@@ -271,76 +258,123 @@ function KeyframeTrack({ label, color, keyframes, duration, time, onSelect }: {
   )
 }
 
-function upsertActorFrame(frames: SpatialActorKeyframe[], timeSec: number, position: SpatialVec3): SpatialActorKeyframe[] {
-  const existing = frames.find((frame) => Math.abs(frame.timeSec - timeSec) < 0.05)
-  const sampled = existing ? null : sampleTrack(frames, timeSec)
-  return (existing
-    ? frames.map((frame) => frame.id === existing.id ? { ...frame, timeSec, position } : frame)
-    : [...frames, { ...sampled!, id: `actor-${Math.round(timeSec * 10)}-${Date.now()}`, timeSec, position }]
-  ).sort((a, b) => a.timeSec - b.timeSec)
+function TrackPointMarker({ track, id, position, selected, onSelect, onDragStart, onDragMove, onDragEnd }: {
+  track: DragKind
+  id: string
+  position: SpatialVec3
+  selected: boolean
+  onSelect: (track: DragKind, id: string) => void
+  onDragStart: (track: DragKind, id: string, event: DragEvent) => void
+  onDragMove: (event: DragEvent) => void
+  onDragEnd: (event: DragEvent) => void
+}) {
+  const color = track === 'actor' ? '#22c7c7' : '#e7b94e'
+  return (
+    <mesh
+      position={vec(position)}
+      onPointerDown={(event) => onDragStart(track, id, event)}
+      onPointerMove={onDragMove}
+      onPointerUp={onDragEnd}
+      onPointerCancel={onDragEnd}
+      onClick={(event) => { event.stopPropagation(); onSelect(track, id) }}
+    >
+      {track === 'actor' ? <sphereGeometry args={[selected ? 0.14 : 0.1, 20, 16]} /> : <octahedronGeometry args={[selected ? 0.16 : 0.12, 0]} />}
+      <meshStandardMaterial color={color} emissive={color} emissiveIntensity={selected ? 0.65 : 0.2} metalness={0.2} roughness={0.35} />
+    </mesh>
+  )
 }
 
-function upsertCameraFrame(frames: SpatialCameraKeyframe[], timeSec: number, patch: Pick<SpatialCameraKeyframe, 'position' | 'target'>): SpatialCameraKeyframe[] {
-  const existing = frames.find((frame) => Math.abs(frame.timeSec - timeSec) < 0.05)
-  return (existing
-    ? frames.map((frame) => frame.id === existing.id ? { ...frame, timeSec, ...patch } : frame)
-    : [...frames, { id: `camera-${Math.round(timeSec * 10)}-${Date.now()}`, timeSec, ...patch, focalLengthMm: 35 }]
-  ).sort((a, b) => a.timeSec - b.timeSec)
+function SpatialPointInspector({ selection, state, onChange, onDelete }: {
+  selection: SpatialSelection
+  state: SpatialPrevisState
+  onChange: (state: SpatialPrevisState) => void
+  onDelete: () => void
+}) {
+  if (!selection) return <div className="rounded-lg border border-white/[0.07] px-3 py-2 text-[9px] text-white/38">点击人物或摄影机的轨迹点，在此独立编辑该点。</div>
+
+  const numberInput = (label: string, value: number, update: (value: number) => void) => (
+    <label key={label} className="grid gap-1 text-[9px] text-white/45">{label}
+      <input aria-label={label} type="number" step="0.1" value={value} onChange={(event) => update(Number(event.target.value))} className="h-7 min-w-0 rounded-md border border-white/10 bg-black/20 px-2 text-[10px] text-white/80 outline-none focus:border-cyan-100/35" />
+    </label>
+  )
+  const vectorInputs = (label: string, value: SpatialVec3, update: (value: SpatialVec3) => void) => (
+    <div className="grid grid-cols-3 gap-1.5">{(['x', 'y', 'z'] as const).map((axis) => numberInput(`${label} ${axis.toUpperCase()}`, value[axis], (next) => update({ ...value, [axis]: next })))}</div>
+  )
+
+  if (selection.track === 'actor') {
+    const frame = state.actor.keyframes.find((point) => point.id === selection.keyframeId)
+    if (!frame) return null
+    return <section className="space-y-2 rounded-lg border border-cyan-100/15 bg-cyan-100/[0.035] p-2.5" aria-label="人物点位检查器">
+      <h4 className="text-[9px] font-semibold text-cyan-50/80">人物点 · {frame.timeSec.toFixed(1)}s</h4>
+      {numberInput('人物点时间', frame.timeSec, (timeSec) => onChange(patchActorKeyframe(state, frame.id, { timeSec })))}
+      {vectorInputs('人物点位置', frame.position, (position) => onChange(patchActorKeyframe(state, frame.id, { position })))}
+      {numberInput('人物点朝向', frame.headingDeg, (headingDeg) => onChange(patchActorKeyframe(state, frame.id, { headingDeg })))}
+      <button type="button" onClick={onDelete} disabled={state.actor.keyframes.length <= 1} className="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-1 text-[8px] text-white/55 disabled:opacity-25"><Trash2 size={10} />删除此人物点</button>
+    </section>
+  }
+
+  const frame = state.camera.keyframes.find((point) => point.id === selection.keyframeId)
+  if (!frame) return null
+  return <section className="space-y-2 rounded-lg border border-amber-100/15 bg-amber-100/[0.035] p-2.5" aria-label="摄影机点位检查器">
+    <h4 className="text-[9px] font-semibold text-amber-50/80">摄影机点 · {frame.timeSec.toFixed(1)}s</h4>
+    {numberInput('摄影机点时间', frame.timeSec, (timeSec) => onChange(patchCameraKeyframe(state, frame.id, { timeSec })))}
+    <div className="space-y-1"><span className="text-[8px] text-white/35">机位 XYZ</span>{vectorInputs('摄影机机位', frame.position, (position) => onChange(patchCameraKeyframe(state, frame.id, { position })))}</div>
+    <div className="space-y-1"><span className="text-[8px] text-white/35">目标 XYZ</span>{vectorInputs('摄影机目标', frame.target, (target) => onChange(patchCameraKeyframe(state, frame.id, { target })))}</div>
+    {numberInput('摄影机焦段 mm', frame.focalLengthMm, (focalLengthMm) => onChange(patchCameraKeyframe(state, frame.id, { focalLengthMm })))}
+    <button type="button" onClick={onDelete} disabled={state.camera.keyframes.length <= 1} className="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-1 text-[8px] text-white/55 disabled:opacity-25"><Trash2 size={10} />删除此摄影机点</button>
+  </section>
 }
 
 export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }: Props) {
   const [timeSec, setTimeSec] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
-  const dragKind = useRef<DragKind | null>(null)
+  const [selection, setSelection] = useState<SpatialSelection>(null)
+  const dragSelection = useRef<SpatialSelection>(null)
   const dragPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), [])
   const actorFrame = sampleTrack(state.actor.keyframes, timeSec)
   const cameraFrame = sampleTrack(state.camera.keyframes, timeSec)
   const actorPoints = useMemo(() => state.actor.keyframes.map((frame) => vec(frame.position)), [state.actor.keyframes])
   const cameraPoints = useMemo(() => state.camera.keyframes.map((frame) => vec(frame.position)), [state.camera.keyframes])
-  const handleDragStart = (kind: DragKind, event: DragEvent) => {
+  const selectPoint = (track: DragKind, keyframeId: string, selectedTime?: number) => {
+    const frame = track === 'actor'
+      ? state.actor.keyframes.find((point) => point.id === keyframeId)
+      : state.camera.keyframes.find((point) => point.id === keyframeId)
+    if (!frame) return
+    setSelection({ track, keyframeId })
+    setTimeSec(selectedTime ?? frame.timeSec)
+  }
+  const addPoint = (track: DragKind) => {
+    const id = crypto.randomUUID()
+    onChange(track === 'actor'
+      ? insertActorKeyframe(state, id, timeSec)
+      : insertCameraKeyframe(state, id, timeSec))
+    setSelection({ track, keyframeId: id })
+  }
+  const handleDragStart = (track: DragKind, keyframeId: string, event: DragEvent) => {
     event.stopPropagation()
-    dragKind.current = kind
+    selectPoint(track, keyframeId)
+    dragSelection.current = { track, keyframeId }
     setIsDragging(true)
     const target = event.target as EventTarget & { setPointerCapture?: (pointerId: number) => void }
     target.setPointerCapture?.(event.pointerId)
   }
   const handleDragMove = (event: DragEvent) => {
     const point = event.ray.intersectPlane(dragPlane, new Vector3())
-    if (!point || !dragKind.current) return
+    const selected = dragSelection.current
+    if (!point || !selected) return
     const x = Math.max(-4.45, Math.min(4.45, point.x))
     const z = Math.max(-3, Math.min(2.9, point.z))
-    if (dragKind.current === 'actor') {
-      onChange({
-        ...state,
-        actor: { ...state.actor, keyframes: upsertActorFrame(state.actor.keyframes, timeSec, { ...actorFrame.position, x, z }) },
-        camera: {
-          ...state.camera,
-          keyframes: upsertCameraFrame(state.camera.keyframes, timeSec, {
-            position: cameraFrame.position,
-            target: { x, y: 1, z },
-          }),
-        },
-      })
-      return
-    }
-    onChange({
-      ...state,
-      camera: {
-        ...state.camera,
-        keyframes: upsertCameraFrame(state.camera.keyframes, timeSec, {
-          position: { ...cameraFrame.position, x, z },
-          target: { x: actorFrame.position.x, y: 1, z: actorFrame.position.z },
-        }),
-      },
-    })
+    onChange(selected.track === 'actor'
+      ? moveActorKeyframeOnFloor(state, selected.keyframeId, x, z)
+      : moveCameraKeyframeOnFloor(state, selected.keyframeId, x, z))
   }
   const handleDragEnd = (event: DragEvent) => {
-    if (!dragKind.current) return
+    if (!dragSelection.current) return
     event.stopPropagation()
     const target = event.target as EventTarget & { hasPointerCapture?: (pointerId: number) => boolean; releasePointerCapture?: (pointerId: number) => void }
     if (target.hasPointerCapture?.(event.pointerId)) target.releasePointerCapture?.(event.pointerId)
-    dragKind.current = null
+    dragSelection.current = null
     setIsDragging(false)
   }
 
@@ -391,12 +425,11 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
               actor={actorFrame.position}
               cameraPosition={cameraFrame.position}
               cameraTarget={cameraFrame.target}
-              onDragStart={handleDragStart}
-              onDragMove={handleDragMove}
-              onDragEnd={handleDragEnd}
             />
             <Line points={actorPoints} color="#20c6c6" lineWidth={2.6} />
             <Line points={cameraPoints} color="#e7b94e" lineWidth={2.4} />
+            {state.actor.keyframes.map((frame) => <TrackPointMarker key={`actor-${frame.id}`} track="actor" id={frame.id} position={frame.position} selected={selection?.track === 'actor' && selection.keyframeId === frame.id} onSelect={selectPoint} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} />)}
+            {state.camera.keyframes.map((frame) => <TrackPointMarker key={`camera-${frame.id}`} track="camera" id={frame.id} position={frame.position} selected={selection?.track === 'camera' && selection.keyframeId === frame.id} onSelect={selectPoint} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} />)}
             <OrbitControls makeDefault enabled={!isDragging} target={[0, 0.6, 0]} minDistance={4} maxDistance={22} maxPolarAngle={Math.PI / 2.05} />
           </Canvas>
         </section>
@@ -421,8 +454,20 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
               </label>
             </div>
             <div className="space-y-2.5 overflow-y-auto p-3">
-              <KeyframeTrack label="人物走位" color="#22c7c7" keyframes={state.actor.keyframes} duration={state.durationSec} time={timeSec} onSelect={setTimeSec} />
-              <KeyframeTrack label="摄影机" color="#e7b94e" keyframes={state.camera.keyframes} duration={state.durationSec} time={timeSec} onSelect={setTimeSec} />
+              <KeyframeTrack track="actor" label="人物走位" color="#22c7c7" keyframes={state.actor.keyframes} duration={state.durationSec} selection={selection} time={timeSec} onSelect={(id, time) => selectPoint('actor', id, time)} onAdd={() => addPoint('actor')} />
+              <KeyframeTrack track="camera" label="摄影机" color="#e7b94e" keyframes={state.camera.keyframes} duration={state.durationSec} selection={selection} time={timeSec} onSelect={(id, time) => selectPoint('camera', id, time)} onAdd={() => addPoint('camera')} />
+              <SpatialPointInspector
+                selection={selection}
+                state={state}
+                onChange={onChange}
+                onDelete={() => {
+                  if (!selection) return
+                  onChange(selection.track === 'actor'
+                    ? removeActorKeyframe(state, selection.keyframeId)
+                    : removeCameraKeyframe(state, selection.keyframeId))
+                  setSelection(null)
+                }}
+              />
               <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -438,8 +483,9 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
                 </label>
               </div>
               <div data-spatial-hint="true" className="rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-[10px] leading-5 text-white/58" aria-live="polite">
-                {isDragging ? '拖动中 · 松开即可保存当前帧位置' : '直接拖动演员或摄影机布位；拖动菱形切换关键帧'}
+                {isDragging ? '拖动中 · 仅调整已选轨迹点的 X/Z 位置' : '点击时间线或 3D 点位选中；拖动独立点位，数值检查器可精确编辑'}
               </div>
+              <SpatialDirectorAgent state={state} onApply={onChange} />
             </div>
             <div className="mt-auto border-t border-white/[0.07] px-3 py-2 text-[9px] leading-4 text-white/45">30 秒以内 · 所有修改保存在当前项目预演数据，不触发模型生成或计费。</div>
           </section>

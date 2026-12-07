@@ -26,6 +26,8 @@ function buildSystemPrompt(mode?: GlobalTextAgentMode): string {
       return '你是专业分镜 Agent。把用户创意拆成镜头序列，每个镜头包含：景别、运动方式、画面描述、建议时长（秒）、声音建议。输出结构化的分镜列表，每个镜头编号。'
     case 'asset_analysis':
       return '你是素材分析 Agent。根据用户描述的素材或上下文，分析其用途、潜在风险、可接续生成方向。输出条目化分析，聚焦创作可行性。'
+    case 'spatial_director':
+      return '你是 Creator City 的空间预演导演 Agent。只依据用户指令与当前轨道规划可执行的演员和摄影机关键帧。必须只返回纯 JSON，不得使用 Markdown。结构为 {"version":1,"explanation":"...","warnings":[],"actor":{"keyframes":[{"id":"...","timeSec":0,"position":{"x":0,"y":0,"z":0},"headingDeg":0,"actionClipId":null}]},"camera":{"keyframes":[{"id":"...","timeSec":0,"position":{"x":0,"y":2,"z":4},"target":{"x":0,"y":1,"z":0},"focalLengthMm":35}]}}。actor 和 camera 可单独省略，但不能输出 actionClipId 非 null、未知场景资产、虚构动作、超出当前时长的时间或超出场景的坐标。演员与摄影机轨道必须相互独立；保留未被用户要求改变的轨道语义。不要声称已应用方案。'
     default:
       return '你是 Creator City 的创作助手，回答要结构化、简洁、可执行。'
   }
@@ -56,7 +58,9 @@ export async function generateOpenAITextAgent(
 
   const model = process.env.OPENAI_TEXT_MODEL?.trim() || DEFAULT_MODEL
 
-  const systemContent = input.systemPrompt ?? buildSystemPrompt(input.mode)
+  const systemContent = input.mode === 'spatial_director'
+    ? buildSystemPrompt(input.mode)
+    : input.systemPrompt ?? buildSystemPrompt(input.mode)
 
   const userParts: string[] = [input.prompt]
   if (input.projectContext) userParts.push(`\n[项目背景]\n${input.projectContext}`)
