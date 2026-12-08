@@ -1,4 +1,5 @@
 import { sampleTrack, type SpatialActorKeyframe, type SpatialCameraKeyframe, type SpatialPrevisState } from './state'
+import { resolveActorPosition } from './room-layout'
 
 type ActorKeyframePatch = Partial<Omit<SpatialActorKeyframe, 'id'>>
 type CameraKeyframePatch = Partial<Omit<SpatialCameraKeyframe, 'id'>>
@@ -36,6 +37,7 @@ export function patchActorKeyframe(
     ...current,
     ...patch,
     id: current.id,
+    position: patch.position === undefined ? current.position : resolveActorPosition(patch.position),
     timeSec: patch.timeSec === undefined ? current.timeSec : clampTime(state, patch.timeSec),
   }
   return {
@@ -90,7 +92,7 @@ export function insertActorKeyframe(state: SpatialPrevisState, id: string, timeS
   assertUniqueIds(frames, id)
   const time = clampTime(state, timeSec)
   const sampled = sampleTrack(frames, time)
-  const inserted = { ...sampled, id, timeSec: time }
+  const inserted = { ...sampled, position: resolveActorPosition(sampled.position), id, timeSec: time }
   return {
     ...state,
     actor: { ...state.actor, keyframes: [...frames, inserted].sort((left, right) => left.timeSec - right.timeSec) },

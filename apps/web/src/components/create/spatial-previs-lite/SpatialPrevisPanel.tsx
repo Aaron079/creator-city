@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plane, Vector3, type Group, type PerspectiveCamera } from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
 import { cameraVerticalFovDegrees } from '@/lib/spatial-previs-lite/camera-framing'
+import { resolveActorPosition } from '@/lib/spatial-previs-lite/room-layout'
 import type { SpatialActorKeyframe, SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { resizeSpatialPrevisDuration, sampleTrack } from '@/lib/spatial-previs-lite/state'
 import { insertActorKeyframe, insertCameraKeyframe, moveActorKeyframeOnFloor, moveCameraKeyframeOnFloor, patchActorKeyframe, patchCameraKeyframe, removeActorKeyframe, removeCameraKeyframe } from '@/lib/spatial-previs-lite/editing'
@@ -152,35 +153,55 @@ function Character({ frame }: { frame: SpatialActorKeyframe }) {
   const position = frame.position
   return (
     <group position={vec(position)} rotation={[0, frame.headingDeg * (Math.PI / 180), 0]}>
-      <mesh position={[0, 1.42, 0]} scale={[0.92, 1, 0.68]} castShadow>
-        <capsuleGeometry args={[0.2, 0.74, 8, 16]} />
-        <meshStandardMaterial color="#438e8b" roughness={0.56} metalness={0.02} />
+      <mesh position={[0, 1.34, 0]} castShadow>
+        <capsuleGeometry args={[0.2, 0.58, 8, 16]} />
+        <meshStandardMaterial color="#344c50" roughness={0.72} metalness={0.08} />
       </mesh>
-      <mesh position={[0, 1.06, 0]} scale={[0.72, 0.55, 0.7]} castShadow>
-        <sphereGeometry args={[0.23, 20, 16]} />
-        <meshStandardMaterial color="#367a77" roughness={0.58} />
+      <mesh position={[0, 0.94, 0]} scale={[0.84, 0.46, 0.72]} castShadow>
+        <sphereGeometry args={[0.22, 24, 16]} />
+        <meshStandardMaterial color="#273b40" roughness={0.76} />
       </mesh>
-      <mesh position={[0, 2.04, 0]} castShadow>
-        <sphereGeometry args={[0.18, 24, 18]} />
-        <meshStandardMaterial color="#326f6d" roughness={0.52} />
+      <mesh position={[0, 1.78, 0]}>
+        <cylinderGeometry args={[0.065, 0.075, 0.16, 20]} />
+        <meshStandardMaterial color="#b99a7b" roughness={0.7} />
       </mesh>
-      <mesh position={[0, 2.02, 0.168]}>
-        <sphereGeometry args={[0.035, 12, 10]} />
-        <meshStandardMaterial color="#b4d6cd" roughness={0.45} />
+      <mesh position={[0, 2.02, 0]} castShadow>
+        <sphereGeometry args={[0.17, 28, 20]} />
+        <meshStandardMaterial color="#bea68d" roughness={0.77} />
+      </mesh>
+      <mesh position={[0, 1.99, 0.15]} scale={[0.78, 0.4, 0.18]}>
+        <sphereGeometry args={[0.07, 20, 12]} />
+        <meshStandardMaterial color="#786b5f" roughness={0.66} />
+      </mesh>
+      <mesh position={[0, 1.9, 0.08]}>
+        <boxGeometry args={[0.055, 0.1, 0.09]} />
+        <meshStandardMaterial color="#bea68d" roughness={0.75} />
       </mesh>
       {[-1, 1].map((side) => (
         <group key={side}>
-          <mesh position={[side * 0.28, 1.49, 0]} rotation={[0, 0, side * -0.18]} castShadow>
-            <capsuleGeometry args={[0.07, 0.42, 6, 10]} />
-            <meshStandardMaterial color="#397c79" roughness={0.58} />
+          <mesh position={[side * 0.25, 1.44, 0]} rotation={[0, 0, side * -0.14]} castShadow>
+            <capsuleGeometry args={[0.075, 0.34, 7, 12]} />
+            <meshStandardMaterial color="#344c50" roughness={0.7} />
           </mesh>
-          <mesh position={[side * 0.14, 0.53, 0]} castShadow>
-            <capsuleGeometry args={[0.08, 0.58, 6, 10]} />
-            <meshStandardMaterial color="#2f6867" roughness={0.6} />
+          <mesh position={[side * 0.3, 1.12, 0.01]} castShadow>
+            <sphereGeometry args={[0.075, 16, 12]} />
+            <meshStandardMaterial color="#bea68d" roughness={0.72} />
           </mesh>
-          <mesh position={[side * 0.14, 0.1, 0.06]} castShadow>
-            <boxGeometry args={[0.18, 0.12, 0.32]} />
-            <meshStandardMaterial color="#263c42" roughness={0.66} />
+          <mesh position={[side * 0.31, 0.94, 0.01]} rotation={[0, 0, side * -0.06]} castShadow>
+            <capsuleGeometry args={[0.055, 0.28, 6, 10]} />
+            <meshStandardMaterial color="#b99a7b" roughness={0.76} />
+          </mesh>
+          <mesh position={[side * 0.12, 0.64, 0]} castShadow>
+            <sphereGeometry args={[0.085, 18, 14]} />
+            <meshStandardMaterial color="#263a3e" roughness={0.72} />
+          </mesh>
+          <mesh position={[side * 0.12, 0.34, 0.015]} castShadow>
+            <capsuleGeometry args={[0.082, 0.38, 7, 12]} />
+            <meshStandardMaterial color="#344c50" roughness={0.72} />
+          </mesh>
+          <mesh position={[side * 0.12, 0.08, 0.1]} castShadow>
+            <boxGeometry args={[0.18, 0.13, 0.34]} />
+            <meshStandardMaterial color="#21282c" roughness={0.7} />
           </mesh>
         </group>
       ))}
@@ -193,30 +214,40 @@ function CameraMarker({ position, target }: {
   target: SpatialVec3
 }) {
   const ref = useRef<Group>(null)
+  const footY = -Math.max(0.3, position.y)
   useFrame(() => ref.current?.lookAt(...vec(target)))
   return (
     <group position={vec(position)}>
       <group ref={ref}>
+        <mesh position={[0, 0.24, -0.04]} castShadow>
+          <boxGeometry args={[0.15, 0.08, 0.3]} />
+          <meshStandardMaterial color="#252b30" roughness={0.5} metalness={0.35} />
+        </mesh>
         <mesh castShadow>
-          <boxGeometry args={[0.42, 0.32, 0.5]} />
-          <meshStandardMaterial color="#d7aa42" metalness={0.32} roughness={0.34} />
+          <boxGeometry args={[0.5, 0.34, 0.4]} />
+          <meshStandardMaterial color="#30383d" metalness={0.42} roughness={0.36} />
         </mesh>
-        <mesh position={[0, 0, 0.36]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.13, 0.18, 0.3, 24]} />
-          <meshStandardMaterial color="#88703c" metalness={0.46} roughness={0.3} />
+        <mesh position={[0, 0, 0.27]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.16, 0.19, 0.38, 32]} />
+          <meshStandardMaterial color="#171c20" metalness={0.55} roughness={0.28} />
         </mesh>
-        <mesh position={[0, 0, 0.55]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.1, 0.1, 0.04, 24]} />
-          <meshStandardMaterial color="#79c4c7" emissive="#79c4c7" emissiveIntensity={0.35} />
+        <mesh position={[0, 0, 0.48]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.12, 0.12, 0.045, 32]} />
+          <meshPhysicalMaterial color="#82bec0" emissive="#193536" emissiveIntensity={0.35} metalness={0.5} roughness={0.16} clearcoat={1} />
         </mesh>
-        <Line points={[[0, 0, 0.58], [0, 0, 2.6]]} color="#e0bb64" lineWidth={1.5} />
+        <Line points={[[0, 0, 0.52], [0, 0, 2.3]]} color="#e2bb68" lineWidth={1.25} />
       </group>
-      <Line points={[[0, -0.14, 0], [-0.36, -0.95, 0.06]]} color="#b38c3c" lineWidth={2} />
-      <Line points={[[0, -0.14, 0], [0.36, -0.95, 0.06]]} color="#b38c3c" lineWidth={2} />
-      <Line points={[[0, -0.14, 0], [0, -0.95, -0.36]]} color="#b38c3c" lineWidth={2} />
-      <mesh position={[0, -0.95, 0.06]}>
-        <sphereGeometry args={[0.055, 14, 12]} />
-        <meshStandardMaterial color="#cfaa54" metalness={0.38} roughness={0.38} />
+      <mesh position={[0, -0.19, 0]}>
+        <cylinderGeometry args={[0.13, 0.17, 0.1, 20]} />
+        <meshStandardMaterial color="#3b4348" metalness={0.45} roughness={0.4} />
+      </mesh>
+      <Line points={[[0, -0.2, 0], [-0.4, footY, 0.24]]} color="#a48a58" lineWidth={2.4} />
+      <Line points={[[0, -0.2, 0], [0.4, footY, 0.24]]} color="#a48a58" lineWidth={2.4} />
+      <Line points={[[0, -0.2, 0], [0, footY, -0.42]]} color="#a48a58" lineWidth={2.4} />
+      <Line points={[[-0.4, footY, 0.24], [0.4, footY, 0.24]]} color="#5b6266" lineWidth={1.5} />
+      <mesh position={[0, footY, -0.02]}>
+        <sphereGeometry args={[0.09, 18, 14]} />
+        <meshStandardMaterial color="#bd9d59" metalness={0.5} roughness={0.38} />
       </mesh>
     </group>
   )
@@ -343,7 +374,8 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
   const [selection, setSelection] = useState<SpatialSelection>(null)
   const dragSelection = useRef<SpatialSelection>(null)
   const dragPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), [])
-  const actorFrame = sampleTrack(state.actor.keyframes, timeSec)
+  const sampledActorFrame = sampleTrack(state.actor.keyframes, timeSec)
+  const actorFrame = { ...sampledActorFrame, position: resolveActorPosition(sampledActorFrame.position) }
   const cameraFrame = sampleTrack(state.camera.keyframes, timeSec)
   const actorPoints = useMemo(() => state.actor.keyframes.map((frame) => vec(frame.position)), [state.actor.keyframes])
   const cameraPoints = useMemo(() => state.camera.keyframes.map((frame) => vec(frame.position)), [state.camera.keyframes])
@@ -439,7 +471,7 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
             />
             <Line points={actorPoints} color="#20c6c6" lineWidth={2.6} />
             <Line points={cameraPoints} color="#e7b94e" lineWidth={2.4} />
-            {state.actor.keyframes.map((frame) => <TrackPointMarker key={`actor-${frame.id}`} track="actor" id={frame.id} position={frame.position} selected={selection?.track === 'actor' && selection.keyframeId === frame.id} onSelect={selectPoint} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} />)}
+            {state.actor.keyframes.map((frame) => <TrackPointMarker key={`actor-${frame.id}`} track="actor" id={frame.id} position={resolveActorPosition(frame.position)} selected={selection?.track === 'actor' && selection.keyframeId === frame.id} onSelect={selectPoint} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} />)}
             {state.camera.keyframes.map((frame) => <TrackPointMarker key={`camera-${frame.id}`} track="camera" id={frame.id} position={frame.position} selected={selection?.track === 'camera' && selection.keyframeId === frame.id} onSelect={selectPoint} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} />)}
             <OrbitControls makeDefault enabled={!isDragging} target={[0, 0.6, 0]} minDistance={4} maxDistance={22} maxPolarAngle={Math.PI / 2.05} />
           </Canvas>
@@ -464,21 +496,27 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
                 </select>
               </label>
             </div>
-            <div className="space-y-2.5 overflow-y-auto p-3">
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3">
               <KeyframeTrack track="actor" label="人物走位" color="#22c7c7" keyframes={state.actor.keyframes} duration={state.durationSec} selection={selection} time={timeSec} onSelect={(id, time) => selectPoint('actor', id, time)} onAdd={() => addPoint('actor')} />
               <KeyframeTrack track="camera" label="摄影机" color="#e7b94e" keyframes={state.camera.keyframes} duration={state.durationSec} selection={selection} time={timeSec} onSelect={(id, time) => selectPoint('camera', id, time)} onAdd={() => addPoint('camera')} />
-              <SpatialPointInspector
-                selection={selection}
-                state={state}
-                onChange={onChange}
-                onDelete={() => {
-                  if (!selection) return
-                  onChange(selection.track === 'actor'
-                    ? removeActorKeyframe(state, selection.keyframeId)
-                    : removeCameraKeyframe(state, selection.keyframeId))
-                  setSelection(null)
-                }}
-              />
+              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
+                <SpatialPointInspector
+                  selection={selection}
+                  state={state}
+                  onChange={onChange}
+                  onDelete={() => {
+                    if (!selection) return
+                    onChange(selection.track === 'actor'
+                      ? removeActorKeyframe(state, selection.keyframeId)
+                      : removeCameraKeyframe(state, selection.keyframeId))
+                    setSelection(null)
+                  }}
+                />
+                <div data-spatial-hint="true" className="rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-[10px] leading-5 text-white/58" aria-live="polite">
+                  {isDragging ? '拖动中 · 仅调整已选轨迹点的 X/Z 位置' : '点击时间线或 3D 点位选中；拖动独立点位，数值检查器可精确编辑'}
+                </div>
+                <SpatialDirectorAgent state={state} onApply={onChange} />
+              </div>
               <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -493,10 +531,6 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
                 <input aria-label="主时间尺" type="range" min={0} max={state.durationSec} step={0.1} value={timeSec} onChange={(event) => setTimeSec(Number(event.target.value))} className="w-full accent-cyan-300" />
                 </label>
               </div>
-              <div data-spatial-hint="true" className="rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-[10px] leading-5 text-white/58" aria-live="polite">
-                {isDragging ? '拖动中 · 仅调整已选轨迹点的 X/Z 位置' : '点击时间线或 3D 点位选中；拖动独立点位，数值检查器可精确编辑'}
-              </div>
-              <SpatialDirectorAgent state={state} onApply={onChange} />
             </div>
             <div className="mt-auto border-t border-white/[0.07] px-3 py-2 text-[9px] leading-4 text-white/45">30 秒以内 · 所有修改保存在当前项目预演数据，不触发模型生成或计费。</div>
           </section>

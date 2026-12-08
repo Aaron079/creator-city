@@ -1,3 +1,5 @@
+import { hasActorFurnitureCollision, resolveActorPosition } from './room-layout'
+
 export type SpatialVec3 = { x: number; y: number; z: number }
 
 export type SpatialActorKeyframe = {
@@ -42,7 +44,7 @@ export function createDefaultSpatialPrevis(projectId: string): SpatialPrevisStat
       keyframes: [
         { id: 'actor-0', timeSec: 0, position: vector(-2, 0, 1), headingDeg: 0, actionClipId: null },
         { id: 'actor-1-mid', timeSec: 6, position: vector(0, 0, 0), headingDeg: 0, actionClipId: null },
-        { id: 'actor-1-end', timeSec: 12, position: vector(2, 0, -1), headingDeg: 0, actionClipId: null },
+        { id: 'actor-1-end', timeSec: 12, position: vector(2, 0, 1), headingDeg: 0, actionClipId: null },
       ],
     },
     camera: {
@@ -102,7 +104,7 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
       : {
           id,
           timeSec: clampedTime,
-          position,
+          position: hasActorFurnitureCollision(position) ? resolveActorPosition(position) : position,
           headingDeg: finite(record.headingDeg, 0),
           actionClipId: typeof record.actionClipId === 'string' ? record.actionClipId : null,
         }) as T

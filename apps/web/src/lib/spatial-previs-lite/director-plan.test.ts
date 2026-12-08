@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyDirectorPlan, parseDirectorPlan } from './director-plan'
 import { createDefaultSpatialPrevis } from './state'
+import { isActorPositionClear } from './room-layout'
 
 const validPlan = JSON.stringify({
   version: 1,
@@ -33,7 +34,8 @@ test('applying an actor-only proposal preserves the camera track exactly', () =>
   const plan = parseDirectorPlan(validPlan, state.durationSec)
   const next = applyDirectorPlan(state, plan)
   assert.deepEqual(next.camera, state.camera)
-  assert.deepEqual(next.actor.keyframes, plan.actor?.keyframes)
+  assert.ok(next.actor.keyframes.every((frame) => isActorPositionClear(frame.position)))
+  assert.deepEqual(next.actor.keyframes.map(({ id, timeSec, headingDeg }) => ({ id, timeSec, headingDeg })), plan.actor?.keyframes.map(({ id, timeSec, headingDeg }) => ({ id, timeSec, headingDeg })))
 })
 
 test('applying a camera-only proposal preserves the actor track exactly', () => {

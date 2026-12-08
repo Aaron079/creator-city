@@ -1,4 +1,5 @@
 import type { SpatialActorKeyframe, SpatialCameraKeyframe, SpatialPrevisState, SpatialVec3 } from './state'
+import { resolveActorPosition } from './room-layout'
 
 export type DirectorPlan = {
   version: 1
@@ -86,7 +87,7 @@ export function parseDirectorPlan(text: string, durationSec: number): DirectorPl
 export function applyDirectorPlan(state: SpatialPrevisState, plan: DirectorPlan): SpatialPrevisState {
   return {
     ...state,
-    actor: plan.actor ? { ...state.actor, keyframes: plan.actor.keyframes.map((frame) => ({ ...frame, position: { ...frame.position } })) } : state.actor,
+    actor: plan.actor ? { ...state.actor, keyframes: plan.actor.keyframes.map((frame) => ({ ...frame, position: resolveActorPosition(frame.position) })) } : state.actor,
     camera: plan.camera ? { ...state.camera, keyframes: plan.camera.keyframes.map((frame) => ({ ...frame, position: { ...frame.position }, target: { ...frame.target } })) } : state.camera,
   }
 }

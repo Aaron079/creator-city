@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDefaultSpatialPrevis } from './state'
+import { isActorPositionClear } from './room-layout'
 import {
   insertActorKeyframe,
   insertCameraKeyframe,
@@ -12,11 +13,12 @@ import {
   removeCameraKeyframe,
 } from './editing'
 
-test('moving one actor point on the floor changes no camera points or other actor points', () => {
+test('moving one actor point on the floor avoids furniture without changing other points', () => {
   const state = createDefaultSpatialPrevis('project-1')
   const moved = moveActorKeyframeOnFloor(state, 'actor-1-mid', 2.4, -1.3)
 
-  assert.deepEqual(moved.actor.keyframes[1]?.position, { x: 2.4, y: 0, z: -1.3 })
+  assert.ok(isActorPositionClear(moved.actor.keyframes[1]!.position))
+  assert.notDeepEqual(moved.actor.keyframes[1]?.position, { x: 2.4, y: 0, z: -1.3 })
   assert.equal(moved.actor.keyframes[0], state.actor.keyframes[0])
   assert.equal(moved.camera, state.camera)
 })
