@@ -7,7 +7,8 @@ import { Camera, Clapperboard, Crosshair, Pause, Play, Plus, Trash2, X } from 'l
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plane, Vector3, type Group, type PerspectiveCamera } from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
-import type { SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
+import { cameraVerticalFovDegrees } from '@/lib/spatial-previs-lite/camera-framing'
+import type { SpatialActorKeyframe, SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { resizeSpatialPrevisDuration, sampleTrack } from '@/lib/spatial-previs-lite/state'
 import { insertActorKeyframe, insertCameraKeyframe, moveActorKeyframeOnFloor, moveCameraKeyframeOnFloor, patchActorKeyframe, patchCameraKeyframe, removeActorKeyframe, removeCameraKeyframe } from '@/lib/spatial-previs-lite/editing'
 import SpatialDirectorAgent from './SpatialDirectorAgent'
@@ -27,23 +28,24 @@ function vec(value: SpatialVec3): [number, number, number] {
   return [value.x, value.y, value.z]
 }
 
-function StudioRoom({ actor, showCamera = true, cameraPosition, cameraTarget }: {
-  actor: SpatialVec3
+function StudioRoom({ actor, showCamera = true, showGuides = true, cameraPosition, cameraTarget }: {
+  actor: SpatialActorKeyframe
   showCamera?: boolean
+  showGuides?: boolean
   cameraPosition?: SpatialVec3
   cameraTarget?: SpatialVec3
 }) {
   return (
     <>
-      <ambientLight intensity={1.7} />
-      <hemisphereLight args={['#ffffff', '#d7d0c2', 1.15]} />
-      <directionalLight position={[-3, 8, 5]} intensity={2.45} castShadow shadow-mapSize-width={1536} shadow-mapSize-height={1536} shadow-camera-left={-8} shadow-camera-right={8} shadow-camera-top={8} shadow-camera-bottom={-8} />
-      <pointLight position={[-2.5, 2.8, -2.5]} color="#fff2d8" intensity={1.3} distance={8} />
+      <ambientLight intensity={0.65} />
+      <hemisphereLight args={['#ffffff', '#a89e8d', 0.72]} />
+      <directionalLight position={[-3, 8, 5]} intensity={1.7} castShadow shadow-mapSize-width={1536} shadow-mapSize-height={1536} shadow-camera-left={-8} shadow-camera-right={8} shadow-camera-top={8} shadow-camera-bottom={-8} />
+      <pointLight position={[-2.5, 2.8, -2.5]} color="#fff2d8" intensity={0.55} distance={8} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.06, 0]} receiveShadow>
         <planeGeometry args={[10, 7]} />
         <meshStandardMaterial color="#eee9df" roughness={0.86} />
       </mesh>
-      <gridHelper args={[10, 20, '#c7c4bd', '#ddd9d1']} position={[0, 0.005, 0]} />
+      {showGuides ? <gridHelper args={[10, 20, '#c7c4bd', '#ddd9d1']} position={[0, 0.005, 0]} /> : null}
       <mesh position={[0, 1.8, -3.5]} receiveShadow castShadow>
         <boxGeometry args={[10, 3.6, 0.16]} />
         <meshStandardMaterial color="#f7f6f2" roughness={0.94} />
@@ -141,35 +143,44 @@ function StudioRoom({ actor, showCamera = true, cameraPosition, cameraTarget }: 
       {showCamera && cameraPosition && cameraTarget ? (
         <CameraMarker position={cameraPosition} target={cameraTarget} />
       ) : null}
-      <Character position={actor} />
+      <Character frame={actor} />
     </>
   )
 }
 
-function Character({ position }: { position: SpatialVec3 }) {
+function Character({ frame }: { frame: SpatialActorKeyframe }) {
+  const position = frame.position
   return (
-    <group position={vec(position)}>
-      <mesh position={[0, 1.42, 0]} castShadow>
+    <group position={vec(position)} rotation={[0, frame.headingDeg * (Math.PI / 180), 0]}>
+      <mesh position={[0, 1.42, 0]} scale={[0.92, 1, 0.68]} castShadow>
         <capsuleGeometry args={[0.2, 0.74, 8, 16]} />
-        <meshStandardMaterial color="#438e8b" roughness={0.48} metalness={0.04} />
+        <meshStandardMaterial color="#438e8b" roughness={0.56} metalness={0.02} />
+      </mesh>
+      <mesh position={[0, 1.06, 0]} scale={[0.72, 0.55, 0.7]} castShadow>
+        <sphereGeometry args={[0.23, 20, 16]} />
+        <meshStandardMaterial color="#367a77" roughness={0.58} />
       </mesh>
       <mesh position={[0, 2.04, 0]} castShadow>
         <sphereGeometry args={[0.18, 24, 18]} />
-        <meshStandardMaterial color="#326f6d" roughness={0.45} />
+        <meshStandardMaterial color="#326f6d" roughness={0.52} />
+      </mesh>
+      <mesh position={[0, 2.02, 0.168]}>
+        <sphereGeometry args={[0.035, 12, 10]} />
+        <meshStandardMaterial color="#b4d6cd" roughness={0.45} />
       </mesh>
       {[-1, 1].map((side) => (
         <group key={side}>
           <mesh position={[side * 0.28, 1.49, 0]} rotation={[0, 0, side * -0.18]} castShadow>
-            <capsuleGeometry args={[0.075, 0.44, 6, 10]} />
-            <meshStandardMaterial color="#397c79" roughness={0.5} />
+            <capsuleGeometry args={[0.07, 0.42, 6, 10]} />
+            <meshStandardMaterial color="#397c79" roughness={0.58} />
           </mesh>
           <mesh position={[side * 0.14, 0.53, 0]} castShadow>
-            <capsuleGeometry args={[0.085, 0.58, 6, 10]} />
-            <meshStandardMaterial color="#2f6867" roughness={0.52} />
+            <capsuleGeometry args={[0.08, 0.58, 6, 10]} />
+            <meshStandardMaterial color="#2f6867" roughness={0.6} />
           </mesh>
           <mesh position={[side * 0.14, 0.1, 0.06]} castShadow>
             <boxGeometry args={[0.18, 0.12, 0.32]} />
-            <meshStandardMaterial color="#263c42" roughness={0.6} />
+            <meshStandardMaterial color="#263c42" roughness={0.66} />
           </mesh>
         </group>
       ))}
@@ -212,12 +223,12 @@ function CameraMarker({ position, target }: {
 }
 
 function CameraPreviewRig({ position, target, focalLengthMm }: { position: SpatialVec3; target: SpatialVec3; focalLengthMm: number }) {
-  const { camera } = useThree()
+  const { camera, size } = useThree()
   useFrame(() => {
     camera.position.set(position.x, position.y, position.z)
     camera.lookAt(target.x, target.y, target.z)
     const perspectiveCamera = camera as PerspectiveCamera
-    perspectiveCamera.fov = 2 * Math.atan(18 / focalLengthMm) * (180 / Math.PI)
+    perspectiveCamera.fov = cameraVerticalFovDegrees(focalLengthMm, size.width / size.height)
     perspectiveCamera.updateProjectionMatrix()
   })
   return null
@@ -422,7 +433,7 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
           <Canvas shadows dpr={[1, 1.6]} camera={{ position: [10, 8, 10], fov: 42 }}>
             <color attach="background" args={['#22282e']} />
             <StudioRoom
-              actor={actorFrame.position}
+              actor={actorFrame}
               cameraPosition={cameraFrame.position}
               cameraTarget={cameraFrame.target}
             />
@@ -440,7 +451,7 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
             <Canvas dpr={[1, 1.5]} camera={{ position: vec(cameraFrame.position), fov: 45 }}>
               <color attach="background" args={['#dddcd6']} />
               <CameraPreviewRig position={cameraFrame.position} target={cameraFrame.target} focalLengthMm={cameraFrame.focalLengthMm} />
-              <StudioRoom actor={actorFrame.position} showCamera={false} />
+              <StudioRoom actor={actorFrame} showCamera={false} showGuides={false} />
             </Canvas>
           </section>
 
