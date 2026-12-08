@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plane, Vector3, type Group, type PerspectiveCamera } from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
 import { cameraVerticalFovDegrees } from '@/lib/spatial-previs-lite/camera-framing'
-import { resolveActorPosition } from '@/lib/spatial-previs-lite/room-layout'
+import { buildActorRoute, sampleActorRoute } from '@/lib/spatial-previs-lite/actor-routing'
 import type { SpatialActorKeyframe, SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { resizeSpatialPrevisDuration, sampleTrack } from '@/lib/spatial-previs-lite/state'
 import { insertActorKeyframe, insertCameraKeyframe, moveActorKeyframeOnFloor, moveCameraKeyframeOnFloor, patchActorKeyframe, patchCameraKeyframe, removeActorKeyframe, removeCameraKeyframe } from '@/lib/spatial-previs-lite/editing'
@@ -375,9 +375,10 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
   const dragSelection = useRef<SpatialSelection>(null)
   const dragPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), [])
   const sampledActorFrame = sampleTrack(state.actor.keyframes, timeSec)
-  const actorFrame = { ...sampledActorFrame, position: resolveActorPosition(sampledActorFrame.position) }
+  const actorRoute = useMemo(() => buildActorRoute(state.actor.keyframes), [state.actor.keyframes])
+  const actorFrame = { ...sampledActorFrame, position: sampleActorRoute(actorRoute, timeSec) }
   const cameraFrame = sampleTrack(state.camera.keyframes, timeSec)
-  const actorPoints = useMemo(() => state.actor.keyframes.map((frame) => vec(frame.position)), [state.actor.keyframes])
+  const actorPoints = useMemo(() => actorRoute.segments.flatMap((segment, index) => index ? segment.points.slice(1).map(vec) : segment.points.map(vec)), [actorRoute])
   const cameraPoints = useMemo(() => state.camera.keyframes.map((frame) => vec(frame.position)), [state.camera.keyframes])
   const selectPoint = (track: DragKind, keyframeId: string, selectedTime?: number) => {
     const frame = track === 'actor'
@@ -471,7 +472,7 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
             />
             <Line points={actorPoints} color="#20c6c6" lineWidth={2.6} />
             <Line points={cameraPoints} color="#e7b94e" lineWidth={2.4} />
-            {state.actor.keyframes.map((frame) => <TrackPointMarker key={`actor-${frame.id}`} track="actor" id={frame.id} position={resolveActorPosition(frame.position)} selected={selection?.track === 'actor' && selection.keyframeId === frame.id} onSelect={selectPoint} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} />)}
+            {state.actor.keyframes.map((frame) => <TrackPointMarker key={`actor-${frame.id}`} track="actor" id={frame.id} position={sampleActorRoute(actorRoute, frame.timeSec)} selected={selection?.track === 'actor' && selection.keyframeId === frame.id} onSelect={selectPoint} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} />)}
             {state.camera.keyframes.map((frame) => <TrackPointMarker key={`camera-${frame.id}`} track="camera" id={frame.id} position={frame.position} selected={selection?.track === 'camera' && selection.keyframeId === frame.id} onSelect={selectPoint} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragEnd={handleDragEnd} />)}
             <OrbitControls makeDefault enabled={!isDragging} target={[0, 0.6, 0]} minDistance={4} maxDistance={22} maxPolarAngle={Math.PI / 2.05} />
           </Canvas>
