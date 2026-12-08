@@ -53,7 +53,7 @@ export function createDefaultSpatialPrevis(projectId: string): SpatialPrevisStat
       keyframes: [
         { id: 'camera-0', timeSec: 0, position: vector(3.2, 2.1, 4.2), target: vector(-2, 1, 1), focalLengthMm: 35 },
         { id: 'camera-1-mid', timeSec: 6, position: vector(3.2, 2.3, 4), target: vector(0, 1, 0), focalLengthMm: 35 },
-        { id: 'camera-1-end', timeSec: 12, position: vector(2.4, 2.1, 3.2), target: vector(2, 1, -1), focalLengthMm: 35 },
+        { id: 'camera-1-end', timeSec: 12, position: vector(2.4, 2.1, 3.2), target: vector(2, 1.05, 1), focalLengthMm: 18 },
       ],
     },
   }

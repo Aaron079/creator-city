@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { cameraVerticalFovDegrees } from './camera-framing'
 import { createDefaultSpatialPrevis, normalizeSpatialPrevis, resizeSpatialPrevisDuration, sampleTrack } from './state'
 
 test('default spatial previs has synchronized actor and camera blocking keyframes', () => {
@@ -22,6 +23,19 @@ test('default camera blocking uses explicit aiming and a full-body focal range',
     assert.equal(state.camera.followActor, false)
     assert.ok(cameraFrame.focalLengthMm <= 40)
   })
+
+  const actor = state.actor.keyframes.at(-1)!
+  const camera = state.camera.keyframes.at(-1)!
+  const actorCenter = { ...actor.position, y: 1.05 }
+  const distance = Math.hypot(
+    actorCenter.x - camera.position.x,
+    actorCenter.y - camera.position.y,
+    actorCenter.z - camera.position.z,
+  )
+  const requiredHalfFov = Math.atan(1.05 / distance) * (180 / Math.PI)
+
+  assert.deepEqual(camera.target, actorCenter)
+  assert.ok(cameraVerticalFovDegrees(camera.focalLengthMm, 16 / 9) > requiredHalfFov * 2)
 })
 
 test('track sampling interpolates position and camera target at the playhead', () => {
