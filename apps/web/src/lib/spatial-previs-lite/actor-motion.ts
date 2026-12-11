@@ -12,6 +12,8 @@ export const ACTOR_ACTIONS = [
 
 export type ActorActionId = (typeof ACTOR_ACTIONS)[number]['id']
 export type ActorPose = { rootLift: number; rootOffset: [number, number, number]; joints: Record<string, [number, number, number]> }
+export type ActorActionTransition = { fromAction: ActorActionId; fromProgress: number; fromPhase: number; amount: number }
+export type ActorActionSample = { action: ActorActionId; progress: number; phase: number; transition?: ActorActionTransition }
 
 export function actorMotionJointNameForRigBone(name: string): string {
   const side = name.at(-1)
@@ -26,8 +28,25 @@ export function isActorRenderableMesh(name: string): boolean {
 const POSE_TRANSITION_SEC = 1.4
 const STATIC_POSES = new Set<ActorActionId>(['sit-down', 'kneel'])
 
+export function movingTransitionFloorLift(from: ActorActionId, to: ActorActionId, amount: number): number {
+  if (from !== 'walk-cycle' || to !== 'combat') return 0
+  return 0.022 * Math.sin(Math.PI * Math.max(0, Math.min(1, amount)))
+}
+
 function actorAction(value: string | null): ActorActionId {
   return ACTOR_ACTIONS.some((item) => item.id === value) ? value as ActorActionId : 'idle'
+}
+
+function actionProgress(action: ActorActionId, elapsed: number, duration: number): number {
+  return STATIC_POSES.has(action) ? 1 : action === 'takeoff'
+    ? Math.min(1, elapsed / POSE_TRANSITION_SEC)
+    : duration > 0 ? Math.max(0, Math.min(1, elapsed / duration)) : action === 'idle' ? 1 : 0
+}
+
+function actionPhase(action: ActorActionId, elapsed: number, progress: number, traveledDistance?: number): number {
+  const cyclesPerSecond = action === 'walk-cycle' ? 1 : action === 'dance' ? 1.1 : action === 'combat' ? 0.35 : 0
+  if (action === 'walk-cycle') return ((traveledDistance !== undefined && traveledDistance > 0 ? traveledDistance / 1.3 : elapsed * cyclesPerSecond) + 0.25) % 1
+  return cyclesPerSecond ? ((elapsed * cyclesPerSecond) % 1 + 1) % 1 : progress
 }
 
 function walkingLeg(phase: number): { hip: number; knee: number; ankle: number; toe: number } {
@@ -41,7 +60,7 @@ function walkingLeg(phase: number): { hip: number; knee: number; ankle: number; 
   return { hip: 0.5 - eased, knee: 0.04 + 0.48 * Math.sin(Math.PI * swing), ankle: -0.16 * Math.sin(Math.PI * swing), toe: -0.08 * Math.sin(Math.PI * swing) }
 }
 
-export function sampleActorAction(keyframes: SpatialActorKeyframe[], timeSec: number, traveledDistance?: number): { action: ActorActionId; progress: number; phase: number } {
+export function sampleActorAction(keyframes: SpatialActorKeyframe[], timeSec: number, traveledDistance?: number): ActorActionSample {
   const frames = [...keyframes].sort((left, right) => left.timeSec - right.timeSec)
   if (!frames.length) return { action: 'idle', progress: 0, phase: 0 }
   const nextIndex = frames.findIndex((frame) => frame.timeSec > timeSec)
@@ -54,21 +73,41 @@ export function sampleActorAction(keyframes: SpatialActorKeyframe[], timeSec: nu
   const nextAction = next ? actorAction(next.actionClipId) : null
   const transitionDuration = Math.min(POSE_TRANSITION_SEC, duration)
   const transitionStart = next ? next.timeSec - transitionDuration : Number.POSITIVE_INFINITY
+  const progress = actionProgress(action, elapsed, duration)
+  const phase = actionPhase(action, elapsed, progress, traveledDistance)
 
   if (next && nextAction && nextAction !== action && timeSec >= transitionStart) {
     const transitionProgress = duration > 0 ? Math.round(Math.max(0, Math.min(1, (timeSec - transitionStart) / transitionDuration)) * 1e6) / 1e6 : 1
     if (STATIC_POSES.has(nextAction)) return { action: nextAction, progress: transitionProgress, phase: transitionProgress }
     if (STATIC_POSES.has(action)) return { action, progress: 1 - transitionProgress, phase: 1 - transitionProgress }
+    const transitionElapsed = timeSec - next.timeSec
+    const nextProgress = actionProgress(nextAction, transitionElapsed, transitionDuration)
+    const nextPhase = actionPhase(nextAction, transitionElapsed, nextProgress, traveledDistance)
+    return {
+      action: nextAction,
+      progress: nextProgress,
+      phase: nextPhase,
+      transition: { fromAction: action, fromProgress: progress, fromPhase: phase, amount: transitionProgress },
+    }
   }
-
-  const progress = STATIC_POSES.has(action) ? 1 : action === 'takeoff'
-    ? Math.min(1, elapsed / POSE_TRANSITION_SEC)
-    : duration > 0 ? Math.max(0, Math.min(1, elapsed / duration)) : action === 'idle' ? 1 : 0
-  const cyclesPerSecond = action === 'walk-cycle' ? 1 : action === 'dance' ? 1.1 : action === 'combat' ? 0.35 : 0
-  const phase = action === 'walk-cycle'
-    ? ((traveledDistance !== undefined && traveledDistance > 0 ? traveledDistance / 1.3 : elapsed * cyclesPerSecond) + 0.25) % 1
-    : cyclesPerSecond ? (elapsed * cyclesPerSecond) % 1 : progress
   return { action, progress, phase }
+}
+
+export function blendActorPoses(from: ActorPose, to: ActorPose, amount: number): ActorPose {
+  const t = Math.max(0, Math.min(1, amount))
+  const mix = (start: number, end: number) => start + (end - start) * t
+  const jointNames = new Set([...Object.keys(from.joints), ...Object.keys(to.joints)])
+  const joints: ActorPose['joints'] = {}
+  for (const name of jointNames) {
+    const start = from.joints[name] ?? [0, 0, 0]
+    const end = to.joints[name] ?? [0, 0, 0]
+    joints[name] = [mix(start[0], end[0]), mix(start[1], end[1]), mix(start[2], end[2])]
+  }
+  return {
+    rootLift: mix(from.rootLift, to.rootLift),
+    rootOffset: [mix(from.rootOffset[0], to.rootOffset[0]), mix(from.rootOffset[1], to.rootOffset[1]), mix(from.rootOffset[2], to.rootOffset[2])],
+    joints,
+  }
 }
 
 export function sampleActorPose(action: ActorActionId, progress: number, phase: number): ActorPose {

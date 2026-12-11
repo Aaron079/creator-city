@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
-import { actorMotionJointNameForRigBone, sampleActorPose } from './actor-motion'
+import { actorMotionJointNameForRigBone, blendActorPoses, movingTransitionFloorLift, sampleActorPose } from './actor-motion'
 
 const glb = readFileSync(new URL('../../../public/assets/spatial-previs/adult-male-rigged.glb', import.meta.url))
 let json: any
@@ -90,6 +90,29 @@ test('skinned body geometry stays above the floor throughout procedural actions'
     const minY = minSkinnedHeight(sampleActorPose(action as Parameters<typeof sampleActorPose>[0], progress, phase))
     return minY < -0.01 ? [`${action}@${progress.toFixed(1)}:${minY.toFixed(3)}m`] : []
   })
+
+  assert.deepEqual(penetrating, [])
+})
+
+test('skinned body stays above the floor while crossfading between locomotion and grounded poses', () => {
+  const transitions: Array<[string, string]> = [
+    ['walk-cycle', 'combat'],
+    ['combat', 'dance'],
+    ['dance', 'walk-cycle'],
+  ]
+  const penetrating = transitions.flatMap(([fromAction, toAction]) =>
+    [0, 0.25, 0.5, 0.75].flatMap((phase) => Array.from({ length: 11 }, (_, index) => {
+      const amount = index / 10
+      const pose = blendActorPoses(
+        sampleActorPose(fromAction as Parameters<typeof sampleActorPose>[0], 0.8, phase),
+        sampleActorPose(toAction as Parameters<typeof sampleActorPose>[0], 0.2, (phase + 0.4) % 1),
+        amount,
+      )
+      pose.rootLift += movingTransitionFloorLift(fromAction as Parameters<typeof sampleActorPose>[0], toAction as Parameters<typeof sampleActorPose>[0], amount)
+      const minY = minSkinnedHeight(pose)
+      return minY < -0.01 ? `${fromAction}->${toAction}@${phase.toFixed(2)}/${amount.toFixed(1)}:${minY.toFixed(3)}m` : null
+    })).filter((result): result is string => result !== null),
+  )
 
   assert.deepEqual(penetrating, [])
 })

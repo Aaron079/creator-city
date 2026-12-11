@@ -11,7 +11,7 @@ import { Euler, MeshStandardMaterial, Plane, Quaternion, Vector2, Vector3, type 
 import type { ThreeEvent } from '@react-three/fiber'
 import { cameraVerticalFovDegrees } from '@/lib/spatial-previs-lite/camera-framing'
 import { applyCameraMove, CAMERA_MOVE_OPTIONS, sampleFollowCameraFrame } from '@/lib/spatial-previs-lite/camera-moves'
-import { ACTOR_ACTIONS, actorMotionJointNameForRigBone, isActorRenderableMesh, sampleActorAction, sampleActorPose, type ActorActionId } from '@/lib/spatial-previs-lite/actor-motion'
+import { ACTOR_ACTIONS, actorMotionJointNameForRigBone, blendActorPoses, isActorRenderableMesh, movingTransitionFloorLift, sampleActorAction, sampleActorPose, type ActorActionId, type ActorActionTransition } from '@/lib/spatial-previs-lite/actor-motion'
 import { buildActorRoute, sampleActorRoute, sampleActorRouteDistance } from '@/lib/spatial-previs-lite/actor-routing'
 import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition } from '@/lib/spatial-previs-lite/room-layout'
 import type { SpatialActorKeyframe, SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
@@ -35,11 +35,12 @@ function vec(value: SpatialVec3): [number, number, number] {
   return [value.x, value.y, value.z]
 }
 
-function StudioRoom({ actor, action, actionProgress, actionPhase, showCamera = true, showGuides = true, cameraPosition, cameraTarget, onPlacePoint }: {
+function StudioRoom({ actor, action, actionProgress, actionPhase, actionTransition, showCamera = true, showGuides = true, cameraPosition, cameraTarget, onPlacePoint }: {
   actor: SpatialActorKeyframe
   action: ActorActionId
   actionProgress: number
   actionPhase: number
+  actionTransition?: ActorActionTransition
   showCamera?: boolean
   showGuides?: boolean
   cameraPosition?: SpatialVec3
@@ -154,12 +155,12 @@ function StudioRoom({ actor, action, actionProgress, actionPhase, showCamera = t
       {showCamera && cameraPosition && cameraTarget ? (
         <CameraMarker position={cameraPosition} target={cameraTarget} />
       ) : null}
-      <Character frame={actor} action={action} progress={actionProgress} phase={actionPhase} />
+      <Character frame={actor} action={action} progress={actionProgress} phase={actionPhase} transition={actionTransition} />
     </>
   )
 }
 
-function Character({ frame, action, progress, phase }: { frame: SpatialActorKeyframe; action: ActorActionId; progress: number; phase: number }) {
+function Character({ frame, action, progress, phase, transition }: { frame: SpatialActorKeyframe; action: ActorActionId; progress: number; phase: number; transition?: ActorActionTransition }) {
   const source = useGLTF('/assets/spatial-previs/adult-male-rigged.glb')
   const model = useMemo(() => {
     const clone = cloneSkeleton(source.scene)
@@ -181,7 +182,11 @@ function Character({ frame, action, progress, phase }: { frame: SpatialActorKeyf
     return pose
   }, [model])
   useFrame(() => {
-    const pose = sampleActorPose(action, progress, phase)
+    const targetPose = sampleActorPose(action, progress, phase)
+    const pose = transition
+      ? blendActorPoses(sampleActorPose(transition.fromAction, transition.fromProgress, transition.fromPhase), targetPose, transition.amount)
+      : targetPose
+    if (transition) pose.rootLift += movingTransitionFloorLift(transition.fromAction, action, transition.amount)
     model.position.y = pose.rootLift
     model.traverse((object) => {
       if (!(object as Bone).isBone) return
@@ -635,6 +640,7 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
               action={actorAction.action}
               actionProgress={actorAction.progress}
               actionPhase={actorAction.phase}
+              actionTransition={actorAction.transition}
               cameraPosition={cameraFrame.position}
               cameraTarget={cameraFrame.target}
               onPlacePoint={placementMode ? placePoint : undefined}
@@ -653,7 +659,7 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
             {previewEventSource ? <Canvas eventSource={previewEventSource} dpr={[1, 1.5]} camera={{ position: vec(cameraFrame.position), fov: 45 }} onCreated={({ gl }) => { previewRendererRef.current = gl }}>
               <color attach="background" args={['#dddcd6']} />
               <CameraPreviewRig position={cameraFrame.position} target={cameraFrame.target} focalLengthMm={cameraFrame.focalLengthMm} />
-              <StudioRoom actor={actorFrame} action={actorAction.action} actionProgress={actorAction.progress} actionPhase={actorAction.phase} showCamera={false} showGuides={false} />
+              <StudioRoom actor={actorFrame} action={actorAction.action} actionProgress={actorAction.progress} actionPhase={actorAction.phase} actionTransition={actorAction.transition} showCamera={false} showGuides={false} />
             </Canvas> : null}
           </section>
 

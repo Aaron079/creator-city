@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { createDefaultSpatialPrevis } from './state'
-import { actorMotionJointNameForRigBone, isActorRenderableMesh, sampleActorAction, sampleActorPose } from './actor-motion'
+import { actorMotionJointNameForRigBone, blendActorPoses, isActorRenderableMesh, sampleActorAction, sampleActorPose } from './actor-motion'
 import { ACTOR_SOFA_SEAT_POSITION } from './room-layout'
 
 const glb = readFileSync(new URL('../../../public/assets/spatial-previs/adult-male-rigged.glb', import.meta.url))
@@ -92,6 +92,51 @@ test('transitions into a sitting pose during the final 1.4 seconds before its ke
   assert.deepEqual(sampleActorAction(frames, 4.6), { action: 'sit-down', progress: 0, phase: 0 })
   assert.deepEqual(sampleActorAction(frames, 5.3), { action: 'sit-down', progress: 0.5, phase: 0.5 })
   assert.deepEqual(sampleActorAction(frames, 6), { action: 'sit-down', progress: 1, phase: 1 })
+})
+
+test('crossfades between moving actions during the final 1.4 seconds before a keyframe', () => {
+  const frames = [
+    { id: 'walk', timeSec: 0, position: { x: 0, y: 0, z: 0 }, headingDeg: 0, actionClipId: 'walk-cycle' },
+    { id: 'combat', timeSec: 6, position: { x: 2, y: 0, z: 0 }, headingDeg: 0, actionClipId: 'combat' },
+  ]
+
+  const transition = sampleActorAction(frames, 5.3, 1.1)
+
+  assert.ok(transition.transition)
+  assert.equal(transition.transition.fromAction, 'walk-cycle')
+  assert.equal(transition.transition.amount, 0.5)
+  assert.equal(transition.transition.fromProgress, 5.3 / 6)
+  assert.ok(Math.abs(transition.transition.fromPhase - 0.096153846) < 1e-8)
+  const blended = blendActorPoses(
+    sampleActorPose(transition.transition.fromAction, transition.transition.fromProgress, transition.transition.fromPhase),
+    sampleActorPose(transition.action, transition.progress, transition.phase),
+    transition.transition.amount,
+  )
+  const walkingArm = sampleActorPose('walk-cycle', 5.3 / 6, 0.09615384615384615).joints['upperarm01.L']
+  const combatArm = sampleActorPose('combat', 0.5, 0.245).joints['upperarm01.L']
+  assert.ok(Math.abs(blended.joints['upperarm01.L']![0] - (walkingArm![0] + combatArm![0]) / 2) < 1e-8)
+})
+
+test('moving action crossfades land on the exact pose at the destination keyframe', () => {
+  for (const action of ['walk-cycle', 'combat', 'dance', 'takeoff'] as const) {
+    const sourceAction = action === 'walk-cycle' ? 'combat' : 'walk-cycle'
+    const frames = [
+      { id: 'source', timeSec: 0, position: { x: 0, y: 0, z: 0 }, headingDeg: 0, actionClipId: sourceAction },
+      { id: 'destination', timeSec: 6, position: { x: 2, y: 0, z: 0 }, headingDeg: 0, actionClipId: action },
+    ]
+    const justBefore = sampleActorAction(frames, 5.99999, 1.3)
+    const atKeyframe = sampleActorAction(frames, 6, 1.3)
+    assert.equal(justBefore.action, action)
+    assert.ok(justBefore.transition)
+    const blended = blendActorPoses(
+      sampleActorPose(justBefore.transition.fromAction, justBefore.transition.fromProgress, justBefore.transition.fromPhase),
+      sampleActorPose(justBefore.action, justBefore.progress, justBefore.phase),
+      justBefore.transition.amount,
+    )
+    const expected = sampleActorPose(atKeyframe.action, atKeyframe.progress, atKeyframe.phase)
+    assert.ok(Math.abs(blended.rootLift - expected.rootLift) < 0.001, `${action} root lift`)
+    assert.ok(Math.abs(blended.joints['upperleg01.L']![0] - expected.joints['upperleg01.L']![0]) < 0.001, `${action} hip angle`)
+  }
 })
 
 test('locomotion phase advances continuously while pose transitions stay clamped', () => {
