@@ -7,7 +7,7 @@ import { useGLTF } from '@react-three/drei/core/Gltf'
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { Camera, Clapperboard, Crosshair, Pause, Play, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Euler, MeshStandardMaterial, Plane, Quaternion, Vector3, type Bone, type Group, type Mesh, type PerspectiveCamera } from 'three'
+import { Euler, MeshStandardMaterial, Plane, Quaternion, Vector2, Vector3, type Bone, type Group, type Mesh, type PerspectiveCamera, type WebGLRenderer } from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
 import { cameraVerticalFovDegrees } from '@/lib/spatial-previs-lite/camera-framing'
 import { applyCameraMove, CAMERA_MOVE_OPTIONS, sampleFollowCameraFrame } from '@/lib/spatial-previs-lite/camera-moves'
@@ -16,6 +16,7 @@ import { buildActorRoute, sampleActorRoute, sampleActorRouteDistance } from '@/l
 import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition } from '@/lib/spatial-previs-lite/room-layout'
 import type { SpatialActorKeyframe, SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { resizeSpatialPrevisDuration, sampleTrack } from '@/lib/spatial-previs-lite/state'
+import { getSpatialPreviewVideoFormat, SPATIAL_PREVIEW_VIDEO } from '@/lib/spatial-previs-lite/preview-video'
 import { insertActorKeyframe, insertCameraKeyframe, moveActorKeyframeOnFloor, moveCameraKeyframeOnFloor, patchActorKeyframe, patchCameraKeyframe, removeActorKeyframe, removeCameraKeyframe, suggestKeyframeTime } from '@/lib/spatial-previs-lite/editing'
 import SpatialDirectorAgent from './SpatialDirectorAgent'
 
@@ -378,11 +379,23 @@ function SpatialPointInspector({ selection, state, onChange, onDelete }: {
 export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }: Props) {
   const [timeSec, setTimeSec] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [isRecording, setIsRecording] = useState(false)
+  const [recordingError, setRecordingError] = useState<string | null>(null)
+  const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(null)
+  const [previewVideoExtension, setPreviewVideoExtension] = useState<string>('webm')
   const [isDragging, setIsDragging] = useState(false)
   const [selection, setSelection] = useState<SpatialSelection>(null)
   const [placementMode, setPlacementMode] = useState<DragKind | null>(null)
   const [directorEventSource, setDirectorEventSource] = useState<HTMLElement | null>(null)
   const [previewEventSource, setPreviewEventSource] = useState<HTMLElement | null>(null)
+  const previewRendererRef = useRef<WebGLRenderer | null>(null)
+  const originalPreviewSizeRef = useRef<{ width: number; height: number; pixelRatio: number } | null>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const recordingStreamRef = useRef<MediaStream | null>(null)
+  const recordingChunksRef = useRef<Blob[]>([])
+  const recordingRef = useRef(false)
+  const timeRef = useRef(0)
+  const stopRecordingRef = useRef<() => void>(() => {})
   const dragSelection = useRef<SpatialSelection>(null)
   const dragPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), [])
   const sampledActorFrame = sampleTrack(state.actor.keyframes, timeSec)
@@ -392,6 +405,82 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
   const cameraFrame = sampleFollowCameraFrame(state, timeSec, actorFrame.position)
   const actorPoints = useMemo(() => actorRoute.segments.flatMap((segment, index) => index ? segment.points.slice(1).map(vec) : segment.points.map(vec)), [actorRoute])
   const cameraPoints = useMemo(() => state.camera.keyframes.map((frame) => vec(frame.position)), [state.camera.keyframes])
+  const restorePreviewRenderer = () => {
+    const renderer = previewRendererRef.current
+    const original = originalPreviewSizeRef.current
+    if (!renderer || !original) return
+    renderer.setPixelRatio(original.pixelRatio)
+    renderer.setSize(original.width, original.height, false)
+    originalPreviewSizeRef.current = null
+  }
+  const stopRecording = () => {
+    if (!recordingRef.current) return
+    recordingRef.current = false
+    setIsRecording(false)
+    setIsPlaying(false)
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+  }
+  stopRecordingRef.current = stopRecording
+  const startRecording = () => {
+    const renderer = previewRendererRef.current
+    const canvas = renderer?.domElement as (HTMLCanvasElement & { captureStream?: (frameRate?: number) => MediaStream }) | undefined
+    if (!renderer || !canvas?.captureStream || typeof MediaRecorder === 'undefined') {
+      setRecordingError('当前浏览器不支持导出白模视频。请使用最新版 Chrome 或 Edge。')
+      return
+    }
+    const format = getSpatialPreviewVideoFormat((mimeType) => MediaRecorder.isTypeSupported(mimeType))
+    if (!format) {
+      setRecordingError('当前浏览器没有可用的视频编码器。')
+      return
+    }
+
+    setRecordingError(null)
+    if (previewVideoUrl) URL.revokeObjectURL(previewVideoUrl)
+    setPreviewVideoUrl(null)
+    const currentSize = renderer.getSize(new Vector2())
+    originalPreviewSizeRef.current = { width: currentSize.x, height: currentSize.y, pixelRatio: renderer.getPixelRatio() }
+    try {
+      renderer.setPixelRatio(1)
+      renderer.setSize(SPATIAL_PREVIEW_VIDEO.width, SPATIAL_PREVIEW_VIDEO.height, false)
+      const stream = canvas.captureStream(SPATIAL_PREVIEW_VIDEO.framesPerSecond)
+      recordingStreamRef.current = stream
+      recordingChunksRef.current = []
+      const recorder = new MediaRecorder(stream, { mimeType: format.mimeType, videoBitsPerSecond: 5_000_000 })
+      recorderRef.current = recorder
+      recorder.ondataavailable = (event) => { if (event.data.size > 0) recordingChunksRef.current.push(event.data) }
+      recorder.onerror = () => {
+        recordingRef.current = false
+        setIsRecording(false)
+        setIsPlaying(false)
+        setRecordingError('视频导出中断。请缩短预演时长后重试。')
+        restorePreviewRenderer()
+        stream.getTracks().forEach((track) => track.stop())
+      }
+      recorder.onstop = () => {
+        restorePreviewRenderer()
+        stream.getTracks().forEach((track) => track.stop())
+        recordingStreamRef.current = null
+        if (recordingChunksRef.current.length === 0) {
+          setRecordingError('未录到画面，请重试。')
+          return
+        }
+        const url = URL.createObjectURL(new Blob(recordingChunksRef.current, { type: format.mimeType }))
+        setPreviewVideoExtension(format.extension)
+        setPreviewVideoUrl(url)
+      }
+      recorder.start(1000)
+      recordingRef.current = true
+      setIsRecording(true)
+      timeRef.current = 0
+      setTimeSec(0)
+      setIsPlaying(true)
+    } catch {
+      restorePreviewRenderer()
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
+      recordingStreamRef.current = null
+      setRecordingError('无法启动视频导出。请关闭其他高负载页面后重试。')
+    }
+  }
   const selectPoint = (track: DragKind, keyframeId: string, selectedTime?: number) => {
     const frame = track === 'actor'
       ? state.actor.keyframes.find((point) => point.id === keyframeId)
@@ -470,16 +559,45 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
   }, [state.durationSec])
 
   useEffect(() => {
+    timeRef.current = timeSec
+  }, [timeSec])
+
+  useEffect(() => () => {
+    if (recorderRef.current?.state === 'recording') {
+      recorderRef.current.onstop = null
+      recorderRef.current.stop()
+    }
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
+    restorePreviewRenderer()
+  // The refs and cleanup function stay stable for this mounted panel.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => () => {
+    if (previewVideoUrl) URL.revokeObjectURL(previewVideoUrl)
+  }, [previewVideoUrl])
+
+  useEffect(() => {
     if (!isPlaying) return
     let frameId = 0
     let previousTime = performance.now()
     const tick = (now: number) => {
       const elapsedSec = (now - previousTime) / 1000
       previousTime = now
-      setTimeSec((current) => {
-        const next = current + elapsedSec
-        return next >= state.durationSec ? 0 : next
-      })
+      const next = timeRef.current + elapsedSec
+      if (next >= state.durationSec) {
+        if (recordingRef.current) {
+          timeRef.current = state.durationSec
+          setTimeSec(state.durationSec)
+          stopRecordingRef.current()
+          return
+        }
+        timeRef.current = 0
+        setTimeSec(0)
+      } else {
+        timeRef.current = next
+        setTimeSec(next)
+      }
       frameId = window.requestAnimationFrame(tick)
     }
     frameId = window.requestAnimationFrame(tick)
@@ -532,7 +650,7 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
         <aside className="grid min-h-fit grid-rows-[auto_minmax(220px,1fr)] gap-3 md:min-h-0">
           <section ref={setPreviewEventSource} className="relative aspect-video min-h-0 overflow-hidden rounded-xl border border-white/[0.09] bg-[#1c2024]" aria-label="摄影机内画面">
             <div className="absolute left-3 top-3 z-10 flex items-center gap-2 rounded-lg border border-black/10 bg-white/90 px-2.5 py-1.5 text-[10px] font-medium text-slate-800"><Camera size={12} /> 摄影机内画面 <span className="text-slate-500">{Math.round(cameraFrame.focalLengthMm)}mm</span></div>
-            {previewEventSource ? <Canvas eventSource={previewEventSource} dpr={[1, 1.5]} camera={{ position: vec(cameraFrame.position), fov: 45 }}>
+            {previewEventSource ? <Canvas eventSource={previewEventSource} dpr={[1, 1.5]} camera={{ position: vec(cameraFrame.position), fov: 45 }} onCreated={({ gl }) => { previewRendererRef.current = gl }}>
               <color attach="background" args={['#dddcd6']} />
               <CameraPreviewRig position={cameraFrame.position} target={cameraFrame.target} focalLengthMm={cameraFrame.focalLengthMm} />
               <StudioRoom actor={actorFrame} action={actorAction.action} actionProgress={actorAction.progress} actionPhase={actorAction.phase} showCamera={false} showGuides={false} />
@@ -584,7 +702,20 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
                 </label>
               </div>
             </div>
-            <div className="mt-auto border-t border-white/[0.07] px-3 py-2 text-[9px] leading-4 text-white/45">30 秒以内 · 所有修改保存在当前项目预演数据，不触发模型生成或计费。</div>
+            <div className="mt-auto space-y-2 border-t border-white/[0.07] px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[9px] leading-4 text-white/45">30 秒以内 · 24fps · 1080p · 不调用模型、不计费</span>
+                {isRecording ? (
+                  <button type="button" onClick={stopRecording} className="h-7 rounded-md border border-rose-200/25 bg-rose-300/10 px-2.5 text-[9px] font-medium text-rose-100">停止导出 · {timeSec.toFixed(1)}s</button>
+                ) : previewVideoUrl ? (
+                  <a href={previewVideoUrl} download={`creator-city-whitebox-${SPATIAL_PREVIEW_VIDEO.width}x${SPATIAL_PREVIEW_VIDEO.height}.${previewVideoExtension}`} className="h-7 rounded-md border border-cyan-100/20 bg-cyan-100/[0.08] px-2.5 py-1.5 text-[9px] font-medium text-cyan-50">下载白模参考视频</a>
+                ) : (
+                  <button type="button" onClick={startRecording} className="h-7 rounded-md border border-cyan-100/20 bg-cyan-100/[0.08] px-2.5 text-[9px] font-medium text-cyan-50 transition hover:bg-cyan-100/[0.14]">导出白模参考视频</button>
+                )}
+              </div>
+              {recordingError ? <p role="alert" className="text-[9px] leading-4 text-rose-200">{recordingError}</p> : null}
+              {previewVideoUrl ? <p className="text-[9px] text-emerald-100/70">预演视频已生成，可下载后作为视频模型的参考视频。</p> : null}
+            </div>
           </section>
         </aside>
       </div>

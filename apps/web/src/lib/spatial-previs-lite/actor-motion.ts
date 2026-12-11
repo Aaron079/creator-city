@@ -30,14 +30,15 @@ function actorAction(value: string | null): ActorActionId {
   return ACTOR_ACTIONS.some((item) => item.id === value) ? value as ActorActionId : 'idle'
 }
 
-function walkingLeg(phase: number): { hip: number; knee: number; ankle: number } {
+function walkingLeg(phase: number): { hip: number; knee: number; ankle: number; toe: number } {
   if (phase < 0.6) {
     const stance = phase / 0.6
-    return { hip: -0.5 + stance, knee: 0.04 + 0.12 * Math.sin(Math.PI * stance), ankle: -0.12 + 0.16 * stance }
+    const toeOff = Math.max(0, Math.min(1, (phase - 0.42) / 0.18))
+    return { hip: -0.5 + stance, knee: 0.04 + 0.12 * Math.sin(Math.PI * stance), ankle: -0.12 + 0.16 * stance, toe: 0.2 * toeOff }
   }
   const swing = (phase - 0.6) / 0.4
   const eased = swing * swing * (3 - 2 * swing)
-  return { hip: 0.5 - eased, knee: 0.04 + 0.48 * Math.sin(Math.PI * swing), ankle: -0.16 * Math.sin(Math.PI * swing) }
+  return { hip: 0.5 - eased, knee: 0.04 + 0.48 * Math.sin(Math.PI * swing), ankle: -0.16 * Math.sin(Math.PI * swing), toe: -0.08 * Math.sin(Math.PI * swing) }
 }
 
 export function sampleActorAction(keyframes: SpatialActorKeyframe[], timeSec: number, traveledDistance?: number): { action: ActorActionId; progress: number; phase: number } {
@@ -85,19 +86,26 @@ export function sampleActorPose(action: ActorActionId, progress: number, phase: 
   const step = Math.sin(phase * Math.PI * 2)
   switch (action) {
     case 'walk-cycle':
-      rootLift = Math.abs(Math.sin(phase * Math.PI * 2)) * 0.02
+      rootLift = 0.015 + Math.abs(Math.sin(phase * Math.PI * 2)) * 0.02
       rootOffset[0] = 0.04 * step
       {
         const left = walkingLeg(phase)
         const right = walkingLeg((phase + 0.5) % 1)
         put('upperleg01.L', left.hip); put('upperleg01.R', right.hip)
         put('lowerleg01.L', left.knee); put('lowerleg01.R', right.knee)
+        put('lowerleg02.L', 0.015 * left.knee); put('lowerleg02.R', 0.015 * right.knee)
         put('foot.L', left.ankle); put('foot.R', right.ankle)
+        put('toe1-1.L', left.toe); put('toe1-1.R', right.toe)
       }
       put('shoulder01.L', 0, 0, -1.25); put('shoulder01.R', 0, 0, 1.25)
       put('upperarm01.L', -0.42 * step, 0, 0.5 - 0.18 * step); put('upperarm01.R', 0.42 * step, 0, -0.5 + 0.18 * step)
-      put('lowerarm01.L', 0.08); put('lowerarm01.R', 0.08)
-      put('spine03', 0, 0, 0.025 * step)
+      put('upperarm02.L', -0.12 * step); put('upperarm02.R', 0.12 * step)
+      put('lowerarm01.L', 0.08 + 0.08 * Math.max(0, step)); put('lowerarm01.R', 0.08 + 0.08 * Math.max(0, -step))
+      put('lowerarm02.L', -0.04 * Math.max(0, step)); put('lowerarm02.R', -0.04 * Math.max(0, -step))
+      put('wrist.L', 0, 0, 0.035 * step); put('wrist.R', 0, 0, -0.035 * step)
+      put('pelvis.L', 0, 0, 0.025 * step); put('pelvis.R', 0, 0, -0.025 * step)
+      put('spine03', 0, 0.035 * step, 0.025 * step)
+      put('neck03', 0, -0.035 * step); put('head', 0, 0.035 * step)
       break
     case 'sit-down': {
       const t = progress * progress * (3 - 2 * progress)

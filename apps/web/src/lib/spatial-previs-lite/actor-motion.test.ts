@@ -143,6 +143,18 @@ test('walking visibly swings both arms and alternates the knee bend', () => {
   assert.notEqual(pose.joints['lowerleg01.L']?.[0], pose.joints['lowerleg01.R']?.[0])
 })
 
+test('walk cycle articulates the full limb chain and counters head motion', () => {
+  const leftStep = sampleActorPose('walk-cycle', 1, 0.48)
+  const oppositeStep = sampleActorPose('walk-cycle', 1, 0.98)
+  const articulatedBones = ['upperarm02.L', 'lowerarm02.L', 'wrist.L', 'lowerleg02.L', 'foot.L', 'toe1-1.L']
+
+  for (const bone of articulatedBones) {
+    assert.ok(leftStep.joints[bone], `${bone} should be driven during a walk`)
+    assert.notDeepEqual(leftStep.joints[bone], oppositeStep.joints[bone], `${bone} should change over the gait cycle`)
+  }
+  assert.ok(Math.abs((leftStep.joints.head?.[1] ?? 0) + (leftStep.joints.neck03?.[1] ?? 0)) < 0.02)
+})
+
 test('falls back to a safe standing pose for unsupported or absent action ids', () => {
   const state = createDefaultSpatialPrevis('project-1')
   assert.equal(sampleActorAction(state.actor.keyframes, 2).action, 'walk-cycle')
