@@ -1,6 +1,6 @@
 import type { SpatialVec3 } from './state'
 
-const ACTOR_RADIUS = 0.34
+const ACTOR_RADIUS = 0.65
 const FLOOR = { minX: -4.5, maxX: 4.5, minZ: -3, maxZ: 3 }
 const FURNITURE_RECTS = [
   { minX: -4.05, maxX: -1.45, minZ: -1.35, maxZ: 0.18 },
@@ -10,12 +10,17 @@ const FURNITURE_RECTS = [
   { minX: 2.82, maxX: 3.32, minZ: -2.62, maxZ: -1.72 },
 ]
 const TABLE = { x: 2.25, z: -1.35, radius: 1.08 }
+export const ACTOR_SOFA_SEAT_POSITION = { x: -2.75, y: 0, z: 0.1 }
 
 export function hasActorFurnitureCollision(position: Pick<SpatialVec3, 'x' | 'z'>): boolean {
   return FURNITURE_RECTS.some((rect) =>
     position.x >= rect.minX - ACTOR_RADIUS && position.x <= rect.maxX + ACTOR_RADIUS &&
     position.z >= rect.minZ - ACTOR_RADIUS && position.z <= rect.maxZ + ACTOR_RADIUS,
   ) || Math.hypot(position.x - TABLE.x, position.z - TABLE.z) < TABLE.radius + ACTOR_RADIUS
+}
+
+export function isActorSeatPosition(position: Pick<SpatialVec3, 'x' | 'z'>): boolean {
+  return position.x >= -3.45 && position.x <= -2.05 && position.z >= 0.06 && position.z <= 0.14
 }
 
 export function isActorPositionClear(position: Pick<SpatialVec3, 'x' | 'z'>): boolean {

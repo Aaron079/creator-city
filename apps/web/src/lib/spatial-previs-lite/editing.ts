@@ -1,5 +1,5 @@
 import { sampleTrack, type SpatialActorKeyframe, type SpatialCameraKeyframe, type SpatialPrevisState } from './state'
-import { resolveActorPosition } from './room-layout'
+import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition, resolveActorPosition } from './room-layout'
 
 type ActorKeyframePatch = Partial<Omit<SpatialActorKeyframe, 'id'>>
 type CameraKeyframePatch = Partial<Omit<SpatialCameraKeyframe, 'id'>>
@@ -7,6 +7,17 @@ type CameraKeyframePatch = Partial<Omit<SpatialCameraKeyframe, 'id'>>
 function clampTime(state: SpatialPrevisState, timeSec: number): number {
   if (!Number.isFinite(timeSec)) throw new Error('Keyframe time must be finite.')
   return Math.max(0, Math.min(state.durationSec, timeSec))
+}
+
+export function suggestKeyframeTime(frames: Array<{ timeSec: number }>, durationSec: number, preferredTime: number): number {
+  const time = Math.max(0, Math.min(durationSec, preferredTime))
+  const sorted = frames.map((frame) => frame.timeSec).sort((left, right) => left - right)
+  if (!sorted.some((value) => Math.abs(value - time) < 0.05)) return time
+  const bounds = [...new Set([0, ...sorted, durationSec])]
+  return bounds.slice(1)
+    .map((end, index) => (bounds[index]! + end) / 2)
+    .filter((candidate) => Math.abs(candidate - time) >= 0.05 && !sorted.some((value) => Math.abs(value - candidate) < 0.05))
+    .sort((left, right) => Math.abs(left - time) - Math.abs(right - time) || left - right)[0] ?? time
 }
 
 function assertUniqueIds(frames: Array<{ id: string }>, id?: string): void {
@@ -33,11 +44,14 @@ export function patchActorKeyframe(
   assertUniqueIds(frames)
   const index = findFrameIndex(frames, id)
   const current = frames[index]!
+  const actionClipId = patch.actionClipId ?? current.actionClipId
+  const position = patch.position ?? current.position
+  const leavingSeat = current.actionClipId === 'sit-down' && actionClipId !== 'sit-down' && isActorSeatPosition(current.position)
   const updated = {
     ...current,
     ...patch,
     id: current.id,
-    position: patch.position === undefined ? current.position : resolveActorPosition(patch.position),
+    position: actionClipId === 'sit-down' ? isActorSeatPosition(position) ? position : ACTOR_SOFA_SEAT_POSITION : leavingSeat ? { ...position, z: 0.7 } : patch.position === undefined ? current.position : resolveActorPosition(position),
     timeSec: patch.timeSec === undefined ? current.timeSec : clampTime(state, patch.timeSec),
   }
   return {
@@ -92,7 +106,8 @@ export function insertActorKeyframe(state: SpatialPrevisState, id: string, timeS
   assertUniqueIds(frames, id)
   const time = clampTime(state, timeSec)
   const sampled = sampleTrack(frames, time)
-  const inserted = { ...sampled, position: resolveActorPosition(sampled.position), id, timeSec: time }
+  const position = sampled.actionClipId === 'sit-down' && isActorSeatPosition(sampled.position) ? sampled.position : resolveActorPosition(sampled.position)
+  const inserted = { ...sampled, position, id, timeSec: time }
   return {
     ...state,
     actor: { ...state.actor, keyframes: [...frames, inserted].sort((left, right) => left.timeSec - right.timeSec) },

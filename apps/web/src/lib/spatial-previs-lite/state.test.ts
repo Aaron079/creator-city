@@ -11,8 +11,8 @@ test('default spatial previs has synchronized actor and camera blocking keyframe
   assert.equal(state.durationSec, 12)
   assert.deepEqual(state.actor.keyframes.map((frame) => frame.timeSec), [0, 6, 12])
   assert.deepEqual(state.camera.keyframes.map((frame) => frame.timeSec), [0, 6, 12])
-  assert.deepEqual(state.actor.keyframes.map((frame) => frame.headingDeg), [0, 0, 0])
-  assert.deepEqual(state.actor.keyframes.map((frame) => frame.actionClipId), [null, null, null])
+  assert.deepEqual(state.actor.keyframes.map((frame) => frame.headingDeg), [58, 0, 0])
+  assert.deepEqual(state.actor.keyframes.map((frame) => frame.actionClipId), ['walk-cycle', null, null])
   assert.equal(state.camera.followActor, false)
 })
 
@@ -97,6 +97,21 @@ test('normalization scales fallback keyframe times to the bounded duration', () 
   assert.ok(normalized.camera.keyframes.every((frame) => frame.timeSec >= 0 && frame.timeSec <= normalized.durationSec))
 })
 
+test('normalization moves legacy sit poses onto the visible sofa seat', () => {
+  const source = createDefaultSpatialPrevis('project-2')
+  const legacy = {
+    ...source,
+    actor: {
+      ...source.actor,
+      keyframes: [{ ...source.actor.keyframes[0]!, position: { x: -2.85, y: 0, z: -1.7 }, actionClipId: 'sit-down' }],
+    },
+  }
+
+  const normalized = normalizeSpatialPrevis(legacy, 'project-2')
+
+  assert.deepEqual(normalized.actor.keyframes[0]?.position, { x: -2.75, y: 0, z: 0.1 })
+})
+
 test('v1 normalization preserves valid camera keyframes and fills v2 actor and camera fields', () => {
   const v1 = {
     version: 1,
@@ -130,6 +145,7 @@ test('v2 normalization preserves actor values and camera follow, target, and tim
   v2.camera.followActor = true
   v2.camera.keyframes[1]!.timeSec = 8
   v2.camera.keyframes[1]!.target = { x: 4, y: 5, z: 6 }
+  v2.camera.keyframes[1]!.moveId = 'truck'
 
   const normalized = normalizeSpatialPrevis(v2, 'project-3')
 
@@ -138,4 +154,5 @@ test('v2 normalization preserves actor values and camera follow, target, and tim
   assert.equal(normalized.camera.followActor, true)
   assert.deepEqual(normalized.camera.keyframes.map((frame) => frame.timeSec), [0, 8, 12])
   assert.deepEqual(normalized.camera.keyframes[1]?.target, { x: 4, y: 5, z: 6 })
+  assert.equal(normalized.camera.keyframes[1]?.moveId, 'truck')
 })

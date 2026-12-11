@@ -51,6 +51,18 @@ test('caps video polling and exits immediately after cancellation', () => {
   )
 })
 
+test('threads saved director blocking into video prompts without changing image prompts', () => {
+  const requestBuilderStart = workspaceSource.indexOf('async function callGenerationApi(')
+  const requestBuilderEnd = workspaceSource.indexOf('let response: Response', requestBuilderStart)
+  const requestBuilder = workspaceSource.slice(requestBuilderStart, requestBuilderEnd)
+
+  assert.match(requestBuilder, /nodeType === 'video' && spatialPrevis/)
+  assert.match(requestBuilder, /buildSpatialDirectorPrompt\(prompt, spatialPrevis\)/)
+  assert.match(requestBuilder, /prompt: requestPrompt/)
+  assert.match(requestBuilder, /\? \{\s*prompt,/) // image request keeps the original prompt unchanged
+  assert.match(workspaceSource, /nodeSnapshot\.kind === 'video' \? spatialPrevisRef\.current \?\? undefined : undefined/)
+})
+
 test('classifies video gating, cancellation, and polling timeout for stable UI feedback', () => {
   assert.equal(classifyGenerationFailure('VIDEO_GENERATION_NOT_READY'), 'video_not_enabled')
   assert.equal(classifyGenerationFailure('generation_cancelled_by_user'), 'cancelled')

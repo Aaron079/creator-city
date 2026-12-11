@@ -11,6 +11,7 @@ import {
   patchCameraKeyframe,
   removeActorKeyframe,
   removeCameraKeyframe,
+  suggestKeyframeTime,
 } from './editing'
 
 test('moving one actor point on the floor avoids furniture without changing other points', () => {
@@ -49,6 +50,23 @@ test('patchActorKeyframe preserves stable ids and clones only the edited point a
   assert.notEqual(patched.actor.keyframes[0], state.actor.keyframes[0])
 })
 
+test('editing a sit-down keyframe preserves a valid sofa seat position', () => {
+  const state = createDefaultSpatialPrevis('project-1')
+  const selectedPose = patchActorKeyframe(state, 'actor-1-mid', { actionClipId: 'sit-down' })
+  const movedX = patchActorKeyframe(selectedPose, 'actor-1-mid', { position: { x: -2.75, y: 0, z: 0.1 } })
+  const patched = patchActorKeyframe(movedX, 'actor-1-mid', { position: { x: -2.75, y: 0, z: -0.1 } })
+
+  assert.deepEqual(patched.actor.keyframes.find((frame) => frame.id === 'actor-1-mid')?.position, { x: -2.75, y: 0, z: 0.1 })
+})
+
+test('leaving a seated pose moves the actor in front of the sofa', () => {
+  const state = createDefaultSpatialPrevis('project-1')
+  const sitting = patchActorKeyframe(state, 'actor-1-mid', { actionClipId: 'sit-down', position: { x: -2.75, y: 0, z: 0.1 } })
+  const standing = patchActorKeyframe(sitting, 'actor-1-mid', { actionClipId: 'idle' })
+
+  assert.deepEqual(standing.actor.keyframes.find((frame) => frame.id === 'actor-1-mid')?.position, { x: -2.75, y: 0, z: 0.7 })
+})
+
 test('patchCameraKeyframe preserves id and clones only the edited camera point and track', () => {
   const state = createDefaultSpatialPrevis('project-1')
   const patched = patchCameraKeyframe(state, 'camera-0', { timeSec: -4, focalLengthMm: 50 })
@@ -77,9 +95,9 @@ test('insertActorKeyframe samples actor values, clamps time, and sorts', () => {
   const inserted = insertActorKeyframe(state, 'actor-new', 3)
 
   assert.deepEqual(inserted.actor.keyframes.map((frame) => frame.timeSec), [0, 3, 6, 12])
-  assert.equal(inserted.actor.keyframes[1]?.position.x, -1)
+  assert.ok(isActorPositionClear(inserted.actor.keyframes[1]!.position))
   assert.equal(inserted.actor.keyframes[1]?.id, 'actor-new')
-  assert.equal(inserted.actor.keyframes[1]?.headingDeg, 0)
+  assert.equal(inserted.actor.keyframes[1]?.headingDeg, 58)
   assert.equal(inserted.camera, state.camera)
   assert.throws(() => insertActorKeyframe(state, 'actor-0', 40), /duplicate keyframe id/i)
   assert.equal(insertActorKeyframe(state, 'actor-late', 40).actor.keyframes.at(-1)?.timeSec, 12)
@@ -95,6 +113,14 @@ test('insertCameraKeyframe samples camera values rather than actor values', () =
   assert.equal(inserted.camera.keyframes[1]?.target.x, -1)
   assert.equal(inserted.actor, state.actor)
   assert.throws(() => insertCameraKeyframe(state, 'camera-0', 3), /duplicate keyframe id/i)
+})
+
+test('suggests a free point time in the closest timeline gap when playhead is on an existing point', () => {
+  const frames = [{ timeSec: 0 }, { timeSec: 6 }, { timeSec: 12 }]
+
+  assert.equal(suggestKeyframeTime(frames, 12, 4), 4)
+  assert.equal(suggestKeyframeTime(frames, 12, 6), 3)
+  assert.equal(suggestKeyframeTime(frames, 12, 0), 3)
 })
 
 test('removeActorKeyframe removes the named point but keeps one point minimum', () => {

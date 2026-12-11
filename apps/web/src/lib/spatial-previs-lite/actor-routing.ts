@@ -1,5 +1,5 @@
 import type { SpatialActorKeyframe, SpatialVec3 } from './state'
-import { isActorPositionClear, resolveActorPosition } from './room-layout'
+import { isActorPositionClear, isActorSeatPosition, resolveActorPosition } from './room-layout'
 
 const GRID_STEP = 0.1
 const GRID_MIN_X = -4.1
@@ -12,7 +12,7 @@ const NEIGHBORS = [
   [-1, 1], [0, 1], [1, 1],
 ] as const
 
-type RouteSegment = { startTime: number; endTime: number; points: SpatialVec3[]; lengths: number[]; totalLength: number }
+type RouteSegment = { startTime: number; endTime: number; movementStartTime: number; points: SpatialVec3[]; lengths: number[]; totalLength: number }
 export type ActorRoute = { frames: SpatialActorKeyframe[]; segments: RouteSegment[] }
 
 function distance(a: SpatialVec3, b: SpatialVec3): number {
@@ -20,7 +20,7 @@ function distance(a: SpatialVec3, b: SpatialVec3): number {
 }
 
 function clearSegment(a: SpatialVec3, b: SpatialVec3): boolean {
-  const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.05))
+  const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.01))
   for (let index = 0; index <= steps; index += 1) {
     const t = index / steps
     if (!isActorPositionClear({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t })) return false
@@ -111,10 +111,23 @@ function routeBetween(startValue: SpatialVec3, endValue: SpatialVec3): SpatialVe
   return simplified
 }
 
+function routeBetweenFrames(start: SpatialActorKeyframe, end: SpatialActorKeyframe): SpatialVec3[] {
+  const startIsSeat = start.actionClipId === 'sit-down' && isActorSeatPosition(start.position)
+  const endIsSeat = end.actionClipId === 'sit-down' && isActorSeatPosition(end.position)
+  const access = (position: SpatialVec3): SpatialVec3 => ({ ...position, z: 0.7 })
+  const points = routeBetween(startIsSeat ? access(start.position) : start.position, endIsSeat ? access(end.position) : end.position)
+  if (startIsSeat) points.unshift(start.position)
+  if (endIsSeat) points.push(end.position)
+  return points
+}
+
 function createSegment(start: SpatialActorKeyframe, end: SpatialActorKeyframe): RouteSegment {
-  const points = routeBetween(start.position, end.position)
+  const points = routeBetweenFrames(start, end)
   const lengths = points.slice(1).map((point, index) => distance(points[index]!, point))
-  return { startTime: start.timeSec, endTime: end.timeSec, points, lengths, totalLength: lengths.reduce((sum, length) => sum + length, 0) }
+  const startsSeated = start.actionClipId === 'sit-down' && isActorSeatPosition(start.position)
+  const exitsToStanding = end.actionClipId !== 'sit-down'
+  const movementStartTime = startsSeated && exitsToStanding ? Math.max(start.timeSec, end.timeSec - 1.4) : start.timeSec
+  return { startTime: start.timeSec, endTime: end.timeSec, movementStartTime, points, lengths, totalLength: lengths.reduce((sum, length) => sum + length, 0) }
 }
 
 export function buildActorRoute(keyframes: SpatialActorKeyframe[]): ActorRoute {
@@ -140,15 +153,30 @@ function sampleSegment(segment: RouteSegment, progress: number): SpatialVec3 {
   return segment.points.at(-1)!
 }
 
+function segmentProgressAtTime(segment: RouteSegment, timeSec: number): number {
+  const span = segment.endTime - segment.movementStartTime
+  const rawT = span <= 0 ? 0 : (timeSec - segment.movementStartTime) / span
+  const clampedT = Math.max(0, Math.min(1, rawT))
+  return clampedT * clampedT * (3 - 2 * clampedT)
+}
+
 export function sampleActorRoute(route: ActorRoute, timeSec: number): SpatialVec3 {
   if (!route.frames.length) throw new Error('An actor route needs at least one keyframe.')
-  if (timeSec <= route.frames[0]!.timeSec) return resolveActorPosition(route.frames[0]!.position)
+  const first = route.frames[0]!
+  if (timeSec <= first.timeSec) return first.actionClipId === 'sit-down' && isActorSeatPosition(first.position) ? first.position : resolveActorPosition(first.position)
   const last = route.frames.at(-1)!
-  if (timeSec >= last.timeSec) return resolveActorPosition(last.position)
+  if (timeSec >= last.timeSec) return last.actionClipId === 'sit-down' && isActorSeatPosition(last.position) ? last.position : resolveActorPosition(last.position)
   const segment = route.segments.find((item) => timeSec >= item.startTime && timeSec <= item.endTime)
   if (!segment) return resolveActorPosition(route.frames[0]!.position)
-  const span = segment.endTime - segment.startTime
-  const rawT = span <= 0 ? 0 : (timeSec - segment.startTime) / span
-  const easedT = rawT * rawT * (3 - 2 * rawT)
-  return sampleSegment(segment, easedT)
+  return sampleSegment(segment, segmentProgressAtTime(segment, timeSec))
+}
+
+export function sampleActorRouteDistance(route: ActorRoute, timeSec: number): number {
+  if (!route.frames.length || timeSec <= route.frames[0]!.timeSec) return 0
+  const last = route.frames.at(-1)!
+  if (timeSec >= last.timeSec) return route.segments.reduce((total, segment) => total + segment.totalLength, 0)
+  const segmentIndex = route.segments.findIndex((segment) => timeSec >= segment.startTime && timeSec <= segment.endTime)
+  if (segmentIndex < 0) return 0
+  const segment = route.segments[segmentIndex]!
+  return route.segments.slice(0, segmentIndex).reduce((total, item) => total + item.totalLength, 0) + segment.totalLength * segmentProgressAtTime(segment, timeSec)
 }

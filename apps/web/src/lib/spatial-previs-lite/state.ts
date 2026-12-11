@@ -1,4 +1,4 @@
-import { hasActorFurnitureCollision, resolveActorPosition } from './room-layout'
+import { ACTOR_SOFA_SEAT_POSITION, hasActorFurnitureCollision, isActorSeatPosition, resolveActorPosition } from './room-layout'
 
 export type SpatialVec3 = { x: number; y: number; z: number }
 
@@ -16,6 +16,7 @@ export type SpatialCameraKeyframe = {
   position: SpatialVec3
   target: SpatialVec3
   focalLengthMm: number
+  moveId?: 'push-in' | 'pull-out' | 'pan' | 'tilt' | 'truck' | 'follow' | 'raise' | 'lower'
 }
 
 export type SpatialPrevisState = {
@@ -42,7 +43,7 @@ export function createDefaultSpatialPrevis(projectId: string): SpatialPrevisStat
       id: 'actor-1',
       name: '演员 1',
       keyframes: [
-        { id: 'actor-0', timeSec: 0, position: vector(-2, 0, 1), headingDeg: 0, actionClipId: null },
+        { id: 'actor-0', timeSec: 0, position: vector(-2, 0, 1), headingDeg: 58, actionClipId: 'walk-cycle' },
         { id: 'actor-1-mid', timeSec: 6, position: vector(0, 0, 0), headingDeg: 0, actionClipId: null },
         { id: 'actor-1-end', timeSec: 12, position: vector(2, 0, 1), headingDeg: 0, actionClipId: null },
       ],
@@ -93,6 +94,11 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
     if (!Number.isFinite(timeSec)) continue
     const clampedTime = Math.max(0, Math.min(durationSec, timeSec))
     const id = typeof record.id === 'string' && record.id ? record.id : `key-${clampedTime}`
+    const actionClipId = typeof record.actionClipId === 'string' ? record.actionClipId : null
+    const isSeatKeyframe = !isCamera && actionClipId === 'sit-down'
+    const actorPosition = isSeatKeyframe
+      ? isActorSeatPosition(position) ? position : ACTOR_SOFA_SEAT_POSITION
+      : hasActorFurnitureCollision(position) ? resolveActorPosition(position) : position
     const keyframe = (isCamera
       ? {
           id,
@@ -100,13 +106,16 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
           position,
           target: readVector(record.target, vector(0, 1, 0)),
           focalLengthMm: Math.max(18, Math.min(100, finite(record.focalLengthMm, 35))),
+          ...(typeof record.moveId === 'string' && ['push-in', 'pull-out', 'pan', 'tilt', 'truck', 'follow', 'raise', 'lower'].includes(record.moveId)
+            ? { moveId: record.moveId as SpatialCameraKeyframe['moveId'] }
+            : {}),
         }
       : {
           id,
           timeSec: clampedTime,
-          position: hasActorFurnitureCollision(position) ? resolveActorPosition(position) : position,
+          position: actorPosition,
           headingDeg: finite(record.headingDeg, 0),
-          actionClipId: typeof record.actionClipId === 'string' ? record.actionClipId : null,
+          actionClipId,
         }) as T
     normalized.set(clampedTime, keyframe)
   }

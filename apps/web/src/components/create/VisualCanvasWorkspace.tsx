@@ -78,6 +78,7 @@ import {
 } from '@/components/create/StoryboardReferenceExtractorPanel'
 import { mergeAnnotationMetadata, type CanvasAnnotationState } from '@/lib/canvas/annotationMetadata'
 import { createDefaultSpatialPrevis, normalizeSpatialPrevis, type SpatialPrevisState } from '@/lib/spatial-previs-lite/state'
+import { buildSpatialDirectorPrompt } from '@/lib/spatial-previs-lite/director-instructions'
 
 const SpatialPrevisPanel = dynamic(() => import('@/components/create/spatial-previs-lite/SpatialPrevisPanel'), { ssr: false })
 
@@ -2026,6 +2027,7 @@ async function callGenerationApi(
   signal?: AbortSignal,
   billingMode?: 'platform_credits' | 'user_provider_account',
   userProviderAccountId?: string,
+  spatialPrevis?: SpatialPrevisState,
 ): Promise<GenerateApiResult> {
   const endpoint =
     nodeType === 'image' ? '/api/generate/image'
@@ -2040,6 +2042,9 @@ async function callGenerationApi(
     generationRequestMethod: method,
   }
   const maxTokens = nodeType === 'text' ? 1024 : undefined
+  const requestPrompt = nodeType === 'video' && spatialPrevis
+    ? buildSpatialDirectorPrompt(prompt, spatialPrevis)
+    : prompt
 
   if (process.env.NODE_ENV !== 'production') {
     console.info('[canvas-generate] submit', { nodeType, providerId })
@@ -2072,7 +2077,7 @@ async function callGenerationApi(
       }
     : nodeType === 'video'
       ? {
-          prompt,
+          prompt: requestPrompt,
           providerId,
           aspectRatio: aspectRatio ?? '16:9',
           duration: duration ?? 5,
@@ -7099,6 +7104,9 @@ export function VisualCanvasWorkspace({
           undefined,
           selectedModel,
           generationController.signal,
+          undefined,
+          undefined,
+          node.kind === 'video' ? spatialPrevisRef.current ?? undefined : undefined,
         )
         if (generationController.signal.aborted) return
 
@@ -9133,6 +9141,7 @@ export function VisualCanvasWorkspace({
       generationController?.signal,
       (nodeType === 'text' || nodeType === 'image') ? billingMode : undefined,
       (nodeType === 'text' || nodeType === 'image') && billingMode === 'user_provider_account' ? selectedUserAccountId : undefined,
+      nodeSnapshot.kind === 'video' ? spatialPrevisRef.current ?? undefined : undefined,
     ).then(async (result) => {
       if (generationController?.signal.aborted) return
       if (nodeSnapshot.kind === 'image' && result.success && (result.status === 'running' || result.status === 'queued') && !(result.generationJobId || result.jobId)) {
