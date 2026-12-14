@@ -35,6 +35,9 @@ describe('buildSystemPrompt', () => {
     assert.ok(prompt.includes('纯 JSON'))
     assert.ok(prompt.includes('摄影机'))
     assert.ok(prompt.includes('actionClipId'))
+    assert.ok(prompt.includes('walk-cycle'))
+    assert.ok(prompt.includes('moveId'))
+    assert.ok(prompt.includes('摄影指导'))
   })
 
   test('spatial_director ignores a client supplied system prompt', async () => {

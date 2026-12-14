@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyDirectorPlan, parseDirectorPlan } from './director-plan'
+import { applyDirectorPlan, directorContext, parseDirectorPlan, reviewDirectorPlan, scopeDirectorPlan } from './director-plan'
 import { createDefaultSpatialPrevis } from './state'
-import { isActorPositionClear } from './room-layout'
+import { ACTOR_SOFA_SEAT_POSITION, isActorPositionClear } from './room-layout'
 
 const validPlan = JSON.stringify({
   version: 1,
@@ -53,4 +53,53 @@ test('applying a camera-only proposal preserves the actor track exactly', () => 
   const next = applyDirectorPlan(state, plan)
   assert.deepEqual(next.actor, state.actor)
   assert.deepEqual(next.camera.keyframes, plan.camera?.keyframes)
+})
+
+test('only verified actions and moves survive, and sitting resolves to the seat in preview and apply', () => {
+  const state = createDefaultSpatialPrevis('local')
+  const raw = JSON.parse(validPlan)
+  raw.actor.keyframes[1].actionClipId = 'sit-down'
+  raw.camera = { keyframes: state.camera.keyframes.map((key) => ({ ...key, moveId: 'follow' })) }
+  const plan = parseDirectorPlan(JSON.stringify(raw), state.durationSec)
+  const next = applyDirectorPlan(state, plan)
+  assert.equal(next.actor.keyframes[1]?.actionClipId, 'sit-down')
+  assert.deepEqual(next.actor.keyframes[1]?.position, ACTOR_SOFA_SEAT_POSITION)
+  assert.equal(next.camera.keyframes[0]?.moveId, 'follow')
+  assert.equal(next.camera.followActor, true)
+  assert.equal(state.camera.followActor, false)
+  assert.ok(reviewDirectorPlan(plan, next).some((text) => text.includes('座位')))
+  raw.camera.keyframes[0].moveId = 'invented'
+  assert.throws(() => parseDirectorPlan(JSON.stringify(raw), 12), /运镜/)
+})
+
+test('rejects coincident times and degenerate camera directions', () => {
+  assert.throws(() => parseDirectorPlan(validPlan.replace('"timeSec":8', '"timeSec":0'), 12), /时间/)
+  const state = createDefaultSpatialPrevis('local')
+  const first = state.camera.keyframes[0]!
+  first.position = first.target
+  assert.throws(() => parseDirectorPlan(JSON.stringify({ ...JSON.parse(validPlan), camera: state.camera }), 12), /目标/)
+})
+
+test('keeps compact context parseable with both endpoints and no project or actor names', () => {
+  const state = createDefaultSpatialPrevis('private-project')
+  state.actor.keyframes = Array.from({ length: 32 }, (_, i) => ({ ...state.actor.keyframes[0]!, timeSec: i * 12 / 31 }))
+  state.camera.keyframes = Array.from({ length: 32 }, (_, i) => ({ ...state.camera.keyframes[0]!, timeSec: i * 12 / 31 }))
+  const context = directorContext(state)
+  assert.ok(context.length <= 2000)
+  assert.equal(context.includes(state.projectId), false)
+  assert.equal(context.includes(state.actor.name), false)
+  assert.equal(JSON.parse(context).actor[0][0], 0)
+  assert.equal(JSON.parse(context).camera.at(-1)[0], 12)
+})
+
+test('an actor-only or camera-only revision can never auto-select the previous other track', () => {
+  const state = createDefaultSpatialPrevis('local')
+  const previous = { ...parseDirectorPlan(validPlan, 12), camera: { keyframes: state.camera.keyframes } }
+  const actorOnly = scopeDirectorPlan(previous, '仅改人物')
+  const cameraOnly = scopeDirectorPlan(previous, '仅改机位')
+  assert.equal(actorOnly.camera, undefined)
+  assert.equal(cameraOnly.actor, undefined)
+  assert.throws(() => scopeDirectorPlan(actorOnly, '仅改机位'), /未返回/)
+  assert.equal(applyDirectorPlan(state, actorOnly).camera, state.camera)
+  assert.equal(applyDirectorPlan(state, cameraOnly).actor, state.actor)
 })

@@ -156,3 +156,13 @@ test('v2 normalization preserves actor values and camera follow, target, and tim
   assert.deepEqual(normalized.camera.keyframes[1]?.target, { x: 4, y: 5, z: 6 })
   assert.equal(normalized.camera.keyframes[1]?.moveId, 'truck')
 })
+
+test('room dimensions survive edits without moving furniture, actor or camera and are bounded', () => {
+  const state = createDefaultSpatialPrevis('test')
+  const room = { width: 13.5, depth: 8, height: 3.3 }
+  const resized = normalizeSpatialPrevis({ ...state, room }, 'test')
+  assert.deepEqual(resized, { ...state, room })
+  assert.deepEqual(resizeSpatialPrevisDuration(resized, 30).room, room)
+  const invalid = normalizeSpatialPrevis({ ...state, room: { width: -2, depth: Infinity, height: 18 } }, 'test')
+  assert.deepEqual(invalid.room, { width: 9, depth: 7, height: 5 })
+})

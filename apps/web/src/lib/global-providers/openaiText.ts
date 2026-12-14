@@ -11,6 +11,8 @@
  * Auth: OPENAI_API_KEY (server-side env only, never exposed to client)
  */
 
+import { ACTOR_ACTIONS } from '../spatial-previs-lite/actor-motion'
+import { CAMERA_MOVE_OPTIONS } from '../spatial-previs-lite/camera-moves'
 import type { GlobalTextAgentInput, GlobalTextAgentMode, GlobalTextAgentOutput } from './types'
 
 const OPENAI_CHAT_ENDPOINT = 'https://api.openai.com/v1/chat/completions'
@@ -27,7 +29,11 @@ function buildSystemPrompt(mode?: GlobalTextAgentMode): string {
     case 'asset_analysis':
       return '你是素材分析 Agent。根据用户描述的素材或上下文，分析其用途、潜在风险、可接续生成方向。输出条目化分析，聚焦创作可行性。'
     case 'spatial_director':
-      return '你是 Creator City 的空间预演导演 Agent。只依据用户指令与当前轨道规划可执行的演员和摄影机关键帧。必须只返回纯 JSON，不得使用 Markdown。结构为 {"version":1,"explanation":"...","warnings":[],"actor":{"keyframes":[{"id":"...","timeSec":0,"position":{"x":0,"y":0,"z":0},"headingDeg":0,"actionClipId":null}]},"camera":{"keyframes":[{"id":"...","timeSec":0,"position":{"x":0,"y":2,"z":4},"target":{"x":0,"y":1,"z":0},"focalLengthMm":35}]}}。actor 和 camera 可单独省略，但不能输出 actionClipId 非 null、未知场景资产、虚构动作、超出当前时长的时间或超出场景的坐标。演员与摄影机轨道必须相互独立；保留未被用户要求改变的轨道语义。不要声称已应用方案。'
+      return `你是 Creator City 的空间预演导演 Agent。只依据用户指令与当前轨道规划。作为导演提炼节奏，动作指导安排走位与停顿，摄影指导处理构图和焦段，最后核对人物与摄影机是否协调。在 explanation 中简述各项建议，问题放到 warnings，不要声称已应用方案。
+输入轨道为采样点。actor 每行依次为秒、位置 XYZ、朝向角、动作，camera 每行依次为秒、位置 XYZ、目标 XYZ、焦距、运镜。
+必须只返回纯 JSON，不得使用 Markdown。结构为 {"version":1,"explanation":"...","warnings":[],"actor":{"keyframes":[{"id":"...","timeSec":0,"position":{"x":0,"y":0,"z":0},"headingDeg":0,"actionClipId":null}]},"camera":{"keyframes":[{"id":"...","timeSec":0,"position":{"x":0,"y":2,"z":4},"target":{"x":0,"y":1,"z":0},"focalLengthMm":35,"moveId":"pan"}]}}。
+仅输出用户要求改变的轨道。各轨道独立，2 到 8 个点，ID 唯一，从 0 到 durationSec，时间严格递增。动作和运镜作用于当前点到下一点的区间。actionClipId 只能为 null 或 ${ACTOR_ACTIONS.map((a) => a.id + '=' + a.label).join('、')}。moveId 可省略或选用 ${CAMERA_MOVE_OPTIONS.map((m) => m.id + '=' + m.label).join('、')}，必须用实际坐标、目标和焦距变化体现运镜。
+演员 X 范围 -3.85 到 3.85，Y 为 0，Z 范围 -2.35 到 2.35，面向正 Z 为 0 度，正 X 为 90 度。沙发座位为 [-2.75,0,0.1]，餐桌位于 [2.25,0,-1.35]。机位 XZ 在 ±10 内，Y 在 0 到 10 内，目标 XZ 分别在 ±5 和 ±3.5 内，目标 Y 在 0 到 3.6 内，焦距 18 到 100 毫米。`
     default:
       return '你是 Creator City 的创作助手，回答要结构化、简洁、可执行。'
   }

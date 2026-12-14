@@ -1,4 +1,6 @@
-import { CAMERA_MOVE_OPTIONS } from './camera-moves'
+import { sampleActorPerformance } from './actor-performance'
+import { buildActorRoute, sampleActorRoute } from './actor-routing'
+import { CAMERA_MOVE_OPTIONS, sampleFollowCameraFrame } from './camera-moves'
 import type { SpatialActorKeyframe, SpatialPrevisState } from './state'
 
 const ACTION_INSTRUCTIONS: Record<string, string> = {
@@ -46,4 +48,35 @@ export function buildSpatialDirectorPrompt(creatorPrompt: string, state: Spatial
   const instructions = compileSpatialDirectorInstructions(state)
   if (!instructions) return creatorPrompt
   return `${creatorPrompt}\n\n${instructions}`
+}
+
+// The canvas video node currently submits five seconds. Give each draft its
+// own zero-based timeline, keeping the action which was active at the cut.
+export function buildSpatialVideoDraft(state: SpatialPrevisState, start: number): string {
+  const end = Math.min(start + 5, state.durationSec)
+  const route = buildActorRoute(state.actor.keyframes)
+  const times = (keys: number[]) =>
+    [start, ...new Set(keys.filter(time => time > start && time < end).sort((a, b) => a - b)), end]
+  const actorTimes = times(route.segments.flatMap(segment => [segment.startTime, segment.movementStartTime, segment.movementEndTime, segment.endTime]))
+  const actorFrames = actorTimes.map((time, index) => {
+    const { frame } = sampleActorPerformance(route, time)
+    const { action } = sampleActorPerformance(route, (time + (actorTimes[index + 1] ?? time)) / 2)
+    return { ...frame, timeSec: time - start, actionClipId: action }
+  })
+  const cameraFrames = times(state.camera.keyframes.map(frame => frame.timeSec)).map(time => {
+    const frame = sampleFollowCameraFrame(state, time, sampleActorRoute(route, time), route)
+    return { ...frame, timeSec: time - start, moveId: state.camera.keyframes.filter(key => key.timeSec <= time).at(-1)?.moveId }
+  })
+  const instructions = compileSpatialDirectorInstructions({
+    ...state, durationSec: end - start,
+    actor: { ...state.actor, keyframes: actorFrames },
+    camera: { ...state.camera, keyframes: cameraFrames },
+  })
+  const lens = cameraFrames.map(frame => {
+    const actor = sampleActorRoute(route, start + frame.timeSec)
+    const distance = Math.hypot(frame.position.x - actor.x, frame.position.z - actor.z)
+    return `${frame.timeSec.toFixed(1)} 秒 ${Math.round(frame.focalLengthMm)}mm，机高 ${frame.position.y.toFixed(1)} 米，水平距人物 ${distance.toFixed(1)} 米`
+  }).join(' → ')
+  const hold = end - start < 5 ? `${(end - start).toFixed(1)}–5.0 秒：保持末尾构图与姿态，避免突变。` : ''
+  return ['单镜头拍摄，保持人物身份、空间和光线连续。', `机位与焦距：${lens}。`, instructions, hold].filter(Boolean).join('\n')
 }

@@ -56,10 +56,10 @@ test('sitting actor keyframes snap to the actual sofa cushion instead of its fro
   assert.deepEqual(sampleActorRoute(route, 12), seat.position)
 })
 
-test('seated actors stay on the cushion until the stand-up transition starts', () => {
+test('a short exit keeps the seated hold, then reserves time to stand before moving', () => {
   const state = createDefaultSpatialPrevis('project-1')
   const seat = { id: 'seat', timeSec: 6, position: { x: -2.75, y: 0, z: 0.1 }, headingDeg: 0, actionClipId: 'sit-down' }
-  const exit = { ...state.actor.keyframes[2]!, timeSec: 12, position: { x: 2, y: 0, z: 1 }, actionClipId: 'idle' }
+  const exit = { ...state.actor.keyframes[2]!, timeSec: 12, position: { x: -2.75, y: 0, z: 1 }, actionClipId: 'idle' }
   const route = buildActorRoute([seat, exit])
 
   assert.deepEqual(sampleActorRoute(route, 9.8), seat.position)

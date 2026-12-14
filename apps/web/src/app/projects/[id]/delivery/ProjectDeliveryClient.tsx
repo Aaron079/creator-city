@@ -83,6 +83,7 @@ type Props = {
   initialShare: DeliveryShareForClient | null
   initialShares: DeliveryShareForClient[]
   assets: DeliveryAssetForClient[]
+  initialAssetId?: string
   canvasNodes: DeliveryCanvasNodeForClient[]
 }
 
@@ -138,7 +139,7 @@ async function readJson<T>(response: Response): Promise<T> {
   }
 }
 
-export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief, initialShare, initialShares, assets, canvasNodes }: Props) {
+export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief, initialShare, initialShares, assets, canvasNodes, initialAssetId }: Props) {
   const router = useRouter()
   const [share, setShare] = useState(initialShare)
   const [shares, setShares] = useState(initialShares.length ? initialShares : initialShare ? [initialShare] : [])
@@ -147,12 +148,12 @@ export function ProjectDeliveryClient({ projectId, projectTitle, productionBrief
   const [assetPickerOpen, setAssetPickerOpen] = useState(false)
   const [loadingAssets, setLoadingAssets] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
-  const [submitOpen, setSubmitOpen] = useState(false)
+  const [submitOpen, setSubmitOpen] = useState(Boolean(initialAssetId))
   const [recipientName, setRecipientName] = useState('')
   const [recipientEmail, setRecipientEmail] = useState('')
   const [deliveryTitle, setDeliveryTitle] = useState(`${projectTitle} 交付`)
   const [deliveryMessage, setDeliveryMessage] = useState('')
-  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([])
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>(initialAssetId ? [initialAssetId] : [])
   const [selectedCanvasNodeIds, setSelectedCanvasNodeIds] = useState<string[]>([])
   const [submitResult, setSubmitResult] = useState<{ publicUrl: string; messageText: string } | null>(null)
   const [submittingToClient, setSubmittingToClient] = useState(false)

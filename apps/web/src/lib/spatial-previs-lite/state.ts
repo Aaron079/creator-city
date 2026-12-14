@@ -1,4 +1,5 @@
-import { ACTOR_SOFA_SEAT_POSITION, hasActorFurnitureCollision, isActorSeatPosition, resolveActorPosition } from './room-layout'
+import { CAMERA_MOVE_OPTIONS, type CameraMoveId } from './camera-move-options'
+import { normalizeRoomDimensions, type RoomDimensions, ACTOR_SOFA_SEAT_POSITION, hasActorFurnitureCollision, isActorSeatPosition, resolveActorPosition } from './room-layout'
 
 export type SpatialVec3 = { x: number; y: number; z: number }
 
@@ -7,6 +8,7 @@ export type SpatialActorKeyframe = {
   timeSec: number
   position: SpatialVec3
   headingDeg: number
+  manualHeading?: boolean
   actionClipId: string | null
 }
 
@@ -16,13 +18,15 @@ export type SpatialCameraKeyframe = {
   position: SpatialVec3
   target: SpatialVec3
   focalLengthMm: number
-  moveId?: 'push-in' | 'pull-out' | 'pan' | 'tilt' | 'truck' | 'follow' | 'raise' | 'lower'
+  moveId?: CameraMoveId
+  moveBase?: { id: string; position: SpatialVec3; target: SpatialVec3; focalLengthMm: number }
 }
 
 export type SpatialPrevisState = {
   version: 2
   projectId: string
   durationSec: number
+  room?: RoomDimensions
   actor: { id: string; name: string; keyframes: SpatialActorKeyframe[] }
   camera: { id: string; followActor: boolean; keyframes: SpatialCameraKeyframe[] }
 }
@@ -32,6 +36,10 @@ const MAX_DURATION_SEC = 30
 
 function vector(x: number, y: number, z: number): SpatialVec3 {
   return { x, y, z }
+}
+
+export function spatialPrevisForProject(state: SpatialPrevisState | null, projectId?: string | null) {
+  return projectId && state?.projectId === projectId ? state : undefined
 }
 
 export function createDefaultSpatialPrevis(projectId: string): SpatialPrevisState {
@@ -99,6 +107,8 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
     const actorPosition = isSeatKeyframe
       ? isActorSeatPosition(position) ? position : ACTOR_SOFA_SEAT_POSITION
       : hasActorFurnitureCollision(position) ? resolveActorPosition(position) : position
+    const base = asRecord(record.moveBase)
+    const move = isCamera && CAMERA_MOVE_OPTIONS.find((option) => option.id === record.moveId)
     const keyframe = (isCamera
       ? {
           id,
@@ -106,15 +116,20 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
           position,
           target: readVector(record.target, vector(0, 1, 0)),
           focalLengthMm: Math.max(18, Math.min(100, finite(record.focalLengthMm, 35))),
-          ...(typeof record.moveId === 'string' && ['push-in', 'pull-out', 'pan', 'tilt', 'truck', 'follow', 'raise', 'lower'].includes(record.moveId)
-            ? { moveId: record.moveId as SpatialCameraKeyframe['moveId'] }
-            : {}),
+          ...(move ? { moveId: move.id } : {}),
+          ...(move && typeof base.id === 'string' ? { moveBase: {
+            id: base.id,
+            position: readVector(base.position, position),
+            target: readVector(base.target, vector(0, 1, 0)),
+            focalLengthMm: Math.max(18, Math.min(100, finite(base.focalLengthMm, 35))),
+          } } : {}),
         }
       : {
           id,
           timeSec: clampedTime,
           position: actorPosition,
           headingDeg: finite(record.headingDeg, 0),
+          ...(record.manualHeading === true ? { manualHeading: true } : {}),
           actionClipId,
         }) as T
     normalized.set(clampedTime, keyframe)
@@ -136,6 +151,7 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
     version: 2,
     projectId,
     durationSec,
+    ...(record.room ? { room: normalizeRoomDimensions(asRecord(record.room)) } : {}),
     actor: {
       id: typeof actorRecord.id === 'string' ? actorRecord.id : fallback.actor.id,
       name: typeof actorRecord.name === 'string' ? actorRecord.name : fallback.actor.name,
@@ -183,12 +199,24 @@ export function sampleTrack<T extends SpatialActorKeyframe | SpatialCameraKeyfra
   const rightIndex = frames.findIndex((frame) => frame.timeSec >= timeSec)
   const left = frames[rightIndex - 1]!
   const right = frames[rightIndex]!
+  if (right.timeSec === timeSec) return { ...right }
   const span = right.timeSec - left.timeSec
   const rawT = span <= 0 ? 0 : (timeSec - left.timeSec) / span
   const t = rawT * rawT * (3 - 2 * rawT)
   const sample = { ...left, timeSec, position: lerpVector(left.position, right.position, t) }
   if ('target' in left && 'target' in right) {
-    return { ...sample, target: lerpVector(left.target, right.target, t), focalLengthMm: lerp(left.focalLengthMm, right.focalLengthMm, t) } as T
+    const target = lerpVector(left.target, right.target, t)
+    if (left.moveId === 'orbit') {
+      // Interpolate polar coordinates along the shortest arc so an orbit never cuts through its subject.
+      const x0 = left.position.x - left.target.x
+      const z0 = left.position.z - left.target.z
+      const x1 = right.position.x - right.target.x
+      const z1 = right.position.z - right.target.z
+      const radius = lerp(Math.hypot(x0, z0), Math.hypot(x1, z1), t)
+      const angle = Math.atan2(z0, x0) + t * Math.atan2(x0 * z1 - z0 * x1, x0 * x1 + z0 * z1)
+      sample.position = { x: target.x + radius * Math.cos(angle), y: sample.position.y, z: target.z + radius * Math.sin(angle) }
+    }
+    return { ...sample, target, focalLengthMm: lerp(left.focalLengthMm, right.focalLengthMm, t) } as T
   }
   return sample as T
 }

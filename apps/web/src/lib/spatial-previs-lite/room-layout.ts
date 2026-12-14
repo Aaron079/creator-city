@@ -1,16 +1,30 @@
 import type { SpatialVec3 } from './state'
 
+export const DEFAULT_ROOM = { width: 10, depth: 7, height: 3.6 }
+export type RoomDimensions = typeof DEFAULT_ROOM
+export const ROOM_LIMITS = { width: [9, 16], depth: [6, 12], height: [2.7, 5] } as const
+
+export function normalizeRoomDimensions(room: Record<string, unknown>): RoomDimensions {
+  function dimension(key: keyof RoomDimensions) {
+    const value = room[key]
+    const [min, max] = ROOM_LIMITS[key]
+    return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : DEFAULT_ROOM[key]
+  }
+  return { width: dimension('width'), depth: dimension('depth'), height: dimension('height') }
+}
+
+// Keep the metre-scale acting area and furniture fixed when resizing the architectural shell.
+export const SOFA = { x: -2.75, z: -0.7, width: 2.6, seatHeight: 0.437, frontZ: -0.3 }
+export const TABLE = { x: 2.25, z: -1.35, radius: 1.08, topRadius: 0.72 }
+export const CHAIRS = [-1, 1].flatMap((x) => [-1, 1].map((z) => ({ x: TABLE.x + x * 0.82, z: TABLE.z + z * 0.82 })))
+
 const ACTOR_RADIUS = 0.65
 const FLOOR = { minX: -4.5, maxX: 4.5, minZ: -3, maxZ: 3 }
 const FURNITURE_RECTS = [
-  { minX: -4.05, maxX: -1.45, minZ: -1.35, maxZ: 0.18 },
-  { minX: 1.18, maxX: 1.68, minZ: -0.98, maxZ: -0.08 },
-  { minX: 2.82, maxX: 3.32, minZ: -0.98, maxZ: -0.08 },
-  { minX: 1.18, maxX: 1.68, minZ: -2.62, maxZ: -1.72 },
-  { minX: 2.82, maxX: 3.32, minZ: -2.62, maxZ: -1.72 },
+  { minX: SOFA.x - SOFA.width / 2, maxX: SOFA.x + SOFA.width / 2, minZ: SOFA.z - 0.65, maxZ: SOFA.frontZ + 0.48 },
+  ...CHAIRS.map(({ x, z }) => ({ minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.45, maxZ: z + 0.45 })),
 ]
-const TABLE = { x: 2.25, z: -1.35, radius: 1.08 }
-export const ACTOR_SOFA_SEAT_POSITION = { x: -2.75, y: 0, z: 0.1 }
+export const ACTOR_SOFA_SEAT_POSITION = { x: SOFA.x, y: 0, z: 0.1 }
 
 export function hasActorFurnitureCollision(position: Pick<SpatialVec3, 'x' | 'z'>): boolean {
   return FURNITURE_RECTS.some((rect) =>

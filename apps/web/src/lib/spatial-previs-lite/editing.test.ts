@@ -64,7 +64,7 @@ test('leaving a seated pose moves the actor in front of the sofa', () => {
   const sitting = patchActorKeyframe(state, 'actor-1-mid', { actionClipId: 'sit-down', position: { x: -2.75, y: 0, z: 0.1 } })
   const standing = patchActorKeyframe(sitting, 'actor-1-mid', { actionClipId: 'idle' })
 
-  assert.deepEqual(standing.actor.keyframes.find((frame) => frame.id === 'actor-1-mid')?.position, { x: -2.75, y: 0, z: 0.7 })
+  assert.deepEqual(standing.actor.keyframes.find((frame) => frame.id === 'actor-1-mid')?.position, { x: -2.75, y: 0, z: 0.9 })
 })
 
 test('patchCameraKeyframe preserves id and clones only the edited camera point and track', () => {
@@ -156,4 +156,23 @@ test('patch and remove reject tracks that already contain duplicate ids', () => 
   assert.throws(() => removeActorKeyframe(duplicateActor, 'actor-0'), /duplicate keyframe id/i)
   assert.throws(() => patchCameraKeyframe(duplicateCamera, 'camera-0', { focalLengthMm: 50 }), /duplicate keyframe id/i)
   assert.throws(() => removeCameraKeyframe(duplicateCamera, 'camera-0'), /duplicate keyframe id/i)
+})
+
+test('automatic action can be restored from a seat without retaining the seat anchor', () => {
+  const state = createDefaultSpatialPrevis('project')
+  const seated = patchActorKeyframe(state, 'actor-1-mid', { actionClipId: 'sit-down' })
+  const auto = patchActorKeyframe(seated, 'actor-1-mid', { actionClipId: null })
+  assert.equal(auto.actor.keyframes[1]!.actionClipId, null)
+  assert.equal(auto.actor.keyframes[1]!.position.z, 0.9)
+})
+
+test('floor support and camera optics stay valid for manual inspector changes', () => {
+  const state = createDefaultSpatialPrevis('project')
+  const moved = patchActorKeyframe(state, 'actor-0', { position: { x: 0, y: -2, z: 1 } })
+  assert.equal(moved.actor.keyframes[0]!.position.y, 0)
+  const seated = patchActorKeyframe(state, 'actor-0', { actionClipId: 'sit-down', position: { x: -2.75, y: 2, z: 0.1 } })
+  assert.equal(seated.actor.keyframes[0]!.position.y, 0)
+  const camera = patchCameraKeyframe(state, 'camera-0', { position: { x: 0, y: -1, z: 3 }, focalLengthMm: 0 })
+  assert.ok(camera.camera.keyframes[0]!.position.y > 0)
+  assert.equal(camera.camera.keyframes[0]!.focalLengthMm, 18)
 })

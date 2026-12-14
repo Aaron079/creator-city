@@ -113,7 +113,7 @@ test('crossfades between moving actions during the final 1.4 seconds before a ke
     transition.transition.amount,
   )
   const walkingArm = sampleActorPose('walk-cycle', 5.3 / 6, 0.09615384615384615).joints['upperarm01.L']
-  const combatArm = sampleActorPose('combat', 0.5, 0.245).joints['upperarm01.L']
+  const combatArm = sampleActorPose('combat', 0, 1 - 0.7 * 0.35).joints['upperarm01.L']
   assert.ok(Math.abs(blended.joints['upperarm01.L']![0] - (walkingArm![0] + combatArm![0]) / 2) < 1e-8)
 })
 
@@ -181,10 +181,12 @@ test('walking keeps feet near the floor while adding visible weight transfer', (
 })
 
 test('walking visibly swings both arms and alternates the knee bend', () => {
-  const pose = sampleActorPose('walk-cycle', 1, 0.25)
-
-  assert.ok(Math.abs(pose.joints['upperarm01.L']?.[0] ?? 0) >= 0.3)
-  assert.ok(Math.abs(pose.joints['upperarm01.R']?.[0] ?? 0) >= 0.3)
+  const pose = sampleActorPose('walk-cycle', 1, 0)
+  const opposite = sampleActorPose('walk-cycle', 1, 0.5)
+  for (const side of ['L', 'R']) {
+    const dz = (bone: string) => worldBonePosition(bone + '.' + side, pose).z - worldBonePosition(bone + '.' + side, opposite).z
+    assert.ok(Math.abs(dz('wrist')) > 0.3 && dz('wrist') * dz('foot') < 0)
+  }
   assert.notEqual(pose.joints['lowerleg01.L']?.[0], pose.joints['lowerleg01.R']?.[0])
 })
 
@@ -229,8 +231,8 @@ test('sitting pose raises the pelvis onto the cushion and bends legs toward floo
   assert.equal(sitting.rootLift, 0)
   assert.equal(sitting.rootOffset[1], -0.4)
   assert.equal(sitting.rootOffset[2], -0.5)
-  assert.ok((sitting.joints['shoulder01.L']?.[2] ?? 0) < -1)
-  assert.ok((sitting.joints['shoulder01.R']?.[2] ?? 0) > 1)
+  assert.ok(worldBonePosition('wrist.L', sitting).z > worldBonePosition('lowerarm01.L', sitting).z)
+  assert.ok(worldBonePosition('wrist.R', sitting).z > worldBonePosition('lowerarm01.R', sitting).z)
   assert.ok(Object.hasOwn(sitting.joints, 'upperleg01.L'))
 })
 
@@ -284,7 +286,8 @@ test('half-kneeling pose keeps one knee near the floor while the opposite foot s
   assert.ok(supportKneeHeight >= 0.34)
   assert.ok(supportFootHeight >= 0 && supportFootHeight <= 0.25, `support ankle should remain above floor while the sole contacts, got ${supportFootHeight.toFixed(2)}m`)
   assert.ok(kneelingFoot.z < kneelingKnee.z - 0.2, 'kneeling shin should fold behind the grounded knee')
-  assert.ok(supportFoot.z > supportKnee.z + 0.2, 'support foot should plant forward of the raised knee')
+  assert.ok(Math.abs(supportFoot.z - supportKnee.z) < 0.09, 'support shin should stay close to vertical')
+  assert.ok(Math.abs(kneelingFootHeight - kneelingKneeHeight) < 0.07, 'back shin should rest along the floor')
 })
 
 test('takeoff has crouch, flight and landing phases', () => {
@@ -342,4 +345,48 @@ test('walk, dance and jump animate independent lower and upper body joints', () 
   assert.notDeepEqual(walking.joints["upperleg01.L"], walking.joints["upperleg01.R"])
   assert.notDeepEqual(dancing.joints["upperarm01.L"], dancing.joints["upperarm01.R"])
   assert.ok(jumping.rootLift > 0.25)
+})
+
+test('lead-in to a takeoff or walk never extrapolates a future pose', () => {
+  for (const target of ['takeoff', 'walk-cycle']) {
+    const { keyframes } = createDefaultSpatialPrevis('lead-in').actor
+    keyframes[0]!.actionClipId = target === 'takeoff' ? 'walk-cycle' : 'idle'
+    keyframes[1]!.actionClipId = target
+    for (let i = -21; i <= 42; i++) {
+      const sample = sampleActorAction(keyframes, 5.3 + i / 30)
+      assert.ok(sample.progress >= 0 && sample.progress <= 1, `${target} progress ${sample.progress}`)
+      assert.ok(sample.phase >= 0 && sample.phase <= 1, `${target} phase ${sample.phase}`)
+      const pose = sampleActorPose(sample.action, sample.progress, sample.phase)
+      for (const angles of Object.values(pose.joints)) assert.ok(angles.every(angle => Math.abs(angle) <= 2.5))
+    }
+  }
+})
+
+test('grounded gestures start with hanging arms and never reverse the knee', () => {
+  for (const action of ['sit-down', 'kneel'] as const) {
+    const pose = sampleActorPose(action, 0, 0)
+    assert.deepEqual(pose.joints['shoulder01.L'], sampleActorPose('idle', 0, 0).joints['shoulder01.L'])
+  }
+  for (const action of ['dance', 'combat'] as const) {
+    for (let i = 0; i < 24; ++i) {
+      const pose = sampleActorPose(action, 1, i / 24)
+      for (const side of ['L', 'R']) assert.ok(pose.joints[`lowerleg01.${side}`]![0] >= 0)
+    }
+  }
+})
+
+test('both shoulders stay outside the chest and hands stay above the cushion', () => {
+  for (const action of ['idle', 'walk-cycle', 'sit-down', 'kneel', 'dance', 'combat', 'takeoff'] as const) {
+    for (const side of ['L', 'R']) {
+      for (let i = 0; i <= 12; i++) {
+        const pose = sampleActorPose(action, i / 12, i / 12)
+        const shoulder = worldBonePosition(`upperarm01.${side}`, pose)
+        assert.ok(Math.abs(shoulder.x - pose.rootOffset[0]) > 0.155, `${action} collapsed shoulder ${side}`)
+        if (action === 'sit-down') {
+          const hand = worldBonePosition(`finger3-3.${side}`, pose)
+          assert.ok(hand.y > 0.53 && Math.abs(hand.x) >= 0.06, 'hand touches cushion or crosses midline')
+        }
+      }
+    }
+  }
 })

@@ -44,14 +44,17 @@ export function patchActorKeyframe(
   assertUniqueIds(frames)
   const index = findFrameIndex(frames, id)
   const current = frames[index]!
-  const actionClipId = patch.actionClipId ?? current.actionClipId
-  const position = patch.position ?? current.position
+  const actionClipId = patch.actionClipId === undefined ? current.actionClipId : patch.actionClipId
+  const proposed = patch.position ?? current.position
+  const position = { ...proposed, y: Math.max(0, proposed.y) }
   const leavingSeat = current.actionClipId === 'sit-down' && actionClipId !== 'sit-down' && isActorSeatPosition(current.position)
   const updated = {
     ...current,
     ...patch,
     id: current.id,
-    position: actionClipId === 'sit-down' ? isActorSeatPosition(position) ? position : ACTOR_SOFA_SEAT_POSITION : leavingSeat ? { ...position, z: 0.7 } : patch.position === undefined ? current.position : resolveActorPosition(position),
+    position: actionClipId === 'sit-down'
+      ? isActorSeatPosition(position) ? { ...position, y: 0 } : ACTOR_SOFA_SEAT_POSITION
+      : leavingSeat ? resolveActorPosition({ ...position, z: 0.9 }) : patch.position ? resolveActorPosition(position) : current.position,
     timeSec: patch.timeSec === undefined ? current.timeSec : clampTime(state, patch.timeSec),
   }
   return {
@@ -77,6 +80,8 @@ export function patchCameraKeyframe(
     ...current,
     ...patch,
     id: current.id,
+    position: patch.position ? { ...patch.position, y: Math.max(0.2, patch.position.y) } : current.position,
+    focalLengthMm: patch.focalLengthMm === undefined ? current.focalLengthMm : Math.max(18, Math.min(100, patch.focalLengthMm)),
     timeSec: patch.timeSec === undefined ? current.timeSec : clampTime(state, patch.timeSec),
   }
   return {

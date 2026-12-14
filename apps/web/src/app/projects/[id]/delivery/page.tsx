@@ -13,13 +13,14 @@ export const dynamic = 'force-dynamic'
 
 type Props = {
   params: { id: string }
+  searchParams?: { assetId?: string }
 }
 
 function asClientJson<T>(value: T) {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-export default async function ProjectDeliveryPage({ params }: Props) {
+export default async function ProjectDeliveryPage({ params, searchParams }: Props) {
   const projectId = params.id
   if (isPlaceholderProjectId(projectId)) {
     return (
@@ -72,6 +73,9 @@ export default async function ProjectDeliveryPage({ params }: Props) {
     )
   }
 
+  const video = searchParams?.assetId && delivery.assets.find(asset =>
+    asset.id === searchParams.assetId && asset.projectId === projectId && asset.type === 'VIDEO',
+  )
   return (
     <DashboardShell>
       <main className="mx-auto max-w-6xl px-4 py-8">
@@ -85,7 +89,9 @@ export default async function ProjectDeliveryPage({ params }: Props) {
           </a>
         </div>
 
+        {searchParams?.assetId && !video && <p role="alert" className="mb-4 text-sm text-amber-300">未在当前项目的可交付列表中找到此视频，请检查作品或手动选择。</p>}
         <ProjectDeliveryClient
+          initialAssetId={video ? video.id : undefined}
           projectId={projectId}
           projectTitle={project.title}
           productionBrief={project.productionBrief}

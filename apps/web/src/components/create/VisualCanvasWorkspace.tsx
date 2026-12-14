@@ -77,7 +77,7 @@ import {
   type StoryboardReferenceUploadedAsset,
 } from '@/components/create/StoryboardReferenceExtractorPanel'
 import { mergeAnnotationMetadata, type CanvasAnnotationState } from '@/lib/canvas/annotationMetadata'
-import { createDefaultSpatialPrevis, normalizeSpatialPrevis, type SpatialPrevisState } from '@/lib/spatial-previs-lite/state'
+import { spatialPrevisForProject, createDefaultSpatialPrevis, normalizeSpatialPrevis, type SpatialPrevisState } from '@/lib/spatial-previs-lite/state'
 import { buildSpatialDirectorPrompt } from '@/lib/spatial-previs-lite/director-instructions'
 
 const SpatialPrevisPanel = dynamic(() => import('@/components/create/spatial-previs-lite/SpatialPrevisPanel'), { ssr: false })
@@ -3736,6 +3736,7 @@ export function VisualCanvasWorkspace({
       CANVAS_SAVE_CLIENT_TIMEOUT_MS,
     )
     try {
+      const projectPrevis = spatialPrevisForProject(spatialPrevisRef.current, projectId)
       const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/canvas`, {
         method: 'PUT',
         cache: 'no-store',
@@ -3751,7 +3752,7 @@ export function VisualCanvasWorkspace({
           deletedNodeIds: submittedDeletedNodeIds,
           deletedEdgeIds: submittedDeletedEdgeIds,
           baseUpdatedAt: serverSaveVersionRef.current,
-          ...(spatialPrevisRef.current ? { workflowMetadata: { spatialPrevisLite: spatialPrevisRef.current } } : {}),
+          ...(projectPrevis ? { workflowMetadata: { spatialPrevisLite: projectPrevis } } : {}),
         }),
       })
       lastResponseStatus = response.status
@@ -7106,7 +7107,8 @@ export function VisualCanvasWorkspace({
           generationController.signal,
           undefined,
           undefined,
-          node.kind === 'video' ? spatialPrevisRef.current ?? undefined : undefined,
+          metadataRecord(node.metadataJson).spatialHandoff ? undefined :
+            node.kind === 'video' ? spatialPrevisForProject(spatialPrevisRef.current, effectiveProjectId) : undefined,
         )
         if (generationController.signal.aborted) return
 
@@ -9141,7 +9143,8 @@ export function VisualCanvasWorkspace({
       generationController?.signal,
       (nodeType === 'text' || nodeType === 'image') ? billingMode : undefined,
       (nodeType === 'text' || nodeType === 'image') && billingMode === 'user_provider_account' ? selectedUserAccountId : undefined,
-      nodeSnapshot.kind === 'video' ? spatialPrevisRef.current ?? undefined : undefined,
+      metadataRecord(nodeSnapshot.metadataJson).spatialHandoff ? undefined :
+        nodeSnapshot.kind === 'video' ? spatialPrevisForProject(spatialPrevisRef.current, projectId) : undefined,
     ).then(async (result) => {
       if (generationController?.signal.aborted) return
       if (nodeSnapshot.kind === 'image' && result.success && (result.status === 'running' || result.status === 'queued') && !(result.generationJobId || result.jobId)) {
@@ -12921,7 +12924,7 @@ export function VisualCanvasWorkspace({
       {/* Portal root for provider panel — outside canvas-node-dialog so the panel escapes overflowY:auto clipping */}
       <div ref={setPanelPortalTarget} style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 89 }} />
 
-      {activeCanvasModal === 'spatial-previs' && spatialPrevis ? (
+      {activeCanvasModal === 'spatial-previs' && spatialPrevis && spatialPrevis.projectId === projectId ? (
         <SpatialPrevisPanel
           state={spatialPrevis}
           onChange={(next) => {
@@ -12929,6 +12932,17 @@ export function VisualCanvasWorkspace({
             setSpatialPrevis(next)
           }}
           onSave={() => { void saveCanvasRef.current() }}
+          onCreateVideoDraft={projectId && workflowId && !isPlaceholderProjectId(projectId) && spatialPrevis.projectId === projectId
+            ? (prompt, sourceAssetId) => {
+                const draft = createNode('video', {
+                  title: sourceAssetId ? '导演台 · 精修草稿' : '导演台 · 视频草稿',
+                  prompt,
+                  ratio: '16:9',
+                  metadataJson: { spatialHandoff: { projectId, sourceAssetId } },
+                })
+                openCanvasPanel('generation', { nodeId: draft.id })
+              }
+            : undefined}
           onClose={closeCanvasPanel}
         />
       ) : null}
