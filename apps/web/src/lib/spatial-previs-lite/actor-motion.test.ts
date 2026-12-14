@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Euler, Quaternion, Vector3 } from 'three'
+import { buildActorRoute } from './actor-routing'
+import { sampleActorPerformance } from './actor-performance'
 import { createDefaultSpatialPrevis } from './state'
 import { actorMotionJointNameForRigBone, blendActorPoses, isActorRenderableMesh, sampleActorAction, sampleActorPose } from './actor-motion'
 import { ACTOR_SOFA_SEAT_POSITION } from './room-layout'
@@ -388,5 +390,61 @@ test('both shoulders stay outside the chest and hands stay above the cushion', (
         }
       }
     }
+  }
+})
+
+test('stance anchors each foot instead of skating laterally or along the direction of travel', () => {
+  for (const side of ['L', 'R']) {
+    const positions = Array.from({ length: 31 }, (_, i) => {
+      const progress = 0.1 + i / 100
+      const phase = progress + (side === 'R' ? 0.5 : 0)
+      const ankle = worldBonePosition('foot.' + side, sampleActorPose('walk-cycle', 1, phase))
+      ankle.z += progress * 1.3
+      return ankle
+    })
+    const drift = Math.max(...positions.map(p => p.distanceTo(positions[0]!)))
+    assert.ok(drift < 0.005, side + ' planted ankle drift ' + drift)
+  }
+})
+
+test('feet stay apart and on their marks throughout sitting down', () => {
+  for (let i = 0; i <= 48; ++i) {
+    const pose = sampleActorPose('sit-down', i / 48, i / 48)
+    for (const sign of [-1, 1]) {
+      const side = sign === 1 ? 'L' : 'R'
+      const foot = worldBonePosition('foot.' + side, pose)
+      assert.ok(Math.abs(foot.z - 0.014) < 0.012 && Math.abs(foot.x - sign * 0.2025) < 0.015, 'ankle slid at frame ' + i)
+      assert.ok(sign * worldBonePosition('toe1-1.' + side, pose).x > 0.07)
+    }
+  }
+})
+
+test('captured steps retain distinct left and right arm swings and close their loop without a snap', () => {
+  const poses = Array.from({ length: 25 }, (_, i) => sampleActorPose('walk-cycle', 1, i / 24))
+  const right = poses.slice(0, 24).map(p => p.joints['upperarm01.R']![0])
+  const left = poses.slice(0, 24).map(p => p.joints['upperarm01.L']![0])
+  assert.ok(Math.abs((Math.max(...right) - Math.min(...right)) - (Math.max(...left) - Math.min(...left))) > 0.03)
+  for (const joint of ['upperarm01.L', 'lowerarm01.R', 'foot.L', 'foot.R', 'spine03', 'head']) {
+    assert.ok(worldBonePosition(joint, poses[0]!).distanceTo(worldBonePosition(joint, poses[24]!)) < 0.00001)
+  }
+})
+
+test('neutral pauses finish walking at the final mark without restarting the step', () => {
+  const state = createDefaultSpatialPrevis('end')
+  const a = state.actor.keyframes[0]!
+  const b = { ...state.actor.keyframes[1]!, actionClipId: 'walk-cycle' }
+  const route = buildActorRoute([a, b])
+  const before = sampleActorPerformance(route, 5.999)
+  const end = sampleActorPerformance(route, 6)
+  assert.ok(worldBonePosition('wrist.L', before.pose).distanceTo(worldBonePosition('wrist.L', end.pose)) < 0.01)
+})
+
+test('seated fingers settle near the knees instead of hovering above them', () => {
+  const pose = sampleActorPose('sit-down', 1, 1)
+  for (const side of ['L', 'R']) {
+    const hand = worldBonePosition('finger3-3.' + side, pose)
+    const knee = worldBonePosition('lowerleg01.' + side, pose)
+    assert.ok(hand.y - knee.y < 0.155 && hand.y - knee.y > 0.1)
+    assert.ok(Math.abs(hand.x - knee.x) < 0.045)
   }
 })

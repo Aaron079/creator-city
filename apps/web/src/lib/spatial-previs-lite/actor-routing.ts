@@ -137,7 +137,10 @@ function createSegment(start: SpatialActorKeyframe, end: SpatialActorKeyframe): 
   // Hold the pose when time allows, but budget a separate standing and walking interval.
   const travel = needsTravel ? Math.max(0.9, totalLength / 1.15) : 0
   let movementStartTime = start.timeSec
-  if (isHold(start)) movementStartTime = Math.max(start.timeSec + settle, movementEndTime - travel)
+  if (isHold(start)) {
+    const hold = needsTravel ? Math.min(0.65, Math.max(0, movementEndTime - start.timeSec - settle - travel / 1.5)) : 0
+    movementStartTime = Math.max(start.timeSec + settle + hold, movementEndTime - travel)
+  }
   if (gesture && needsTravel) movementStartTime += settle
   return { startTime: start.timeSec, endTime: end.timeSec, movementStartTime, movementEndTime, points, lengths, totalLength }
 }

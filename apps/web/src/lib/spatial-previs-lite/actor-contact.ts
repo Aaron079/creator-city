@@ -10,9 +10,9 @@ export function createGroundSampler(mesh: SkinnedMesh) {
   for (let i = 0; i < positions.count; i++) {
     point.fromBufferAttribute(positions, i)
     if (point.y > 0.64) continue
-    const x = Math.round(point.x * 40) * 100
-    const cell = x + Math.round(point.z * 40)
-    const slice = x + Math.round(point.y * 40)
+    const x = Math.round(point.x * 70) * 100
+    const cell = x + Math.round(point.z * 70)
+    const slice = x + Math.round(point.y * 70)
     const bottom = soles.get(cell)
     const front = knees.get(slice)
     if (bottom === undefined || point.y < positions.getY(bottom)) soles.set(cell, i)

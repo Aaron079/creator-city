@@ -3,6 +3,9 @@ import { ACTOR_ACTIONS } from './actor-motion'
 import { CAMERA_MOVE_OPTIONS } from './camera-moves'
 import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition, resolveActorPosition } from './room-layout'
 
+export const DIRECTOR_ROLES = ['导演', '动作指导', '摄影指导', '审片'] as const
+export type DirectorRole = (typeof DIRECTOR_ROLES)[number]
+
 export type DirectorPlan = {
   version: 1
   explanation: string
@@ -44,7 +47,7 @@ function frames<T>(value: unknown, durationSec: number, name: string, parse: (fr
   return result
 }
 
-export function parseDirectorPlan(text: string, durationSec: number): DirectorPlan {
+function directorEnvelope(text: string) {
   let parsed: unknown
   try { parsed = JSON.parse(text) } catch { throw new Error('导演 Agent 返回的不是有效 JSON。') }
   const input = record(parsed)
@@ -54,6 +57,17 @@ export function parseDirectorPlan(text: string, durationSec: number): DirectorPl
   if (!Array.isArray(input.warnings) || input.warnings.some((warning) => typeof warning !== 'string')) throw new Error('导演方案提示信息无效。')
 
   const plan: DirectorPlan = { version: 1, explanation: input.explanation.trim(), warnings: input.warnings.slice(0, 8) as string[] }
+  return { input, plan }
+}
+
+export function parseReviewNotes(text: string) {
+  const { input, plan } = directorEnvelope(text)
+  if (input.actor !== undefined || input.camera !== undefined) throw new Error('审片结果包含轨迹，已拒绝。')
+  return plan
+}
+
+export function parseDirectorPlan(text: string, durationSec: number): DirectorPlan {
+  const { input, plan } = directorEnvelope(text)
   if (input.actor !== undefined) {
     const actor = record(input.actor)
     plan.actor = { keyframes: frames(actor.keyframes, durationSec, '人物', (frame, index) => {

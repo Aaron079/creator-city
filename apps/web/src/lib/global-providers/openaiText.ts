@@ -20,7 +20,7 @@ const DEFAULT_MODEL = 'gpt-4.1-mini'
 const TIMEOUT_MS = 45_000
 const MAX_TOKENS = 2048
 
-function buildSystemPrompt(mode?: GlobalTextAgentMode): string {
+function buildSystemPrompt(mode?: GlobalTextAgentMode, role?: GlobalTextAgentInput['spatialRole']): string {
   switch (mode) {
     case 'prompt_optimize':
       return '你是专业影视 Prompt 优化 Agent。保留用户原意，不添加受版权保护的 IP，不夸大，不改变主体身份。输出可直接用于图像/视频生成的 Prompt，语言简洁、画面感强。'
@@ -28,12 +28,24 @@ function buildSystemPrompt(mode?: GlobalTextAgentMode): string {
       return '你是专业分镜 Agent。把用户创意拆成镜头序列，每个镜头包含：景别、运动方式、画面描述、建议时长（秒）、声音建议。输出结构化的分镜列表，每个镜头编号。'
     case 'asset_analysis':
       return '你是素材分析 Agent。根据用户描述的素材或上下文，分析其用途、潜在风险、可接续生成方向。输出条目化分析，聚焦创作可行性。'
-    case 'spatial_director':
-      return `你是 Creator City 的空间预演导演 Agent。只依据用户指令与当前轨道规划。作为导演提炼节奏，动作指导安排走位与停顿，摄影指导处理构图和焦段，最后核对人物与摄影机是否协调。在 explanation 中简述各项建议，问题放到 warnings，不要声称已应用方案。
-输入轨道为采样点。actor 每行依次为秒、位置 XYZ、朝向角、动作，camera 每行依次为秒、位置 XYZ、目标 XYZ、焦距、运镜。
-必须只返回纯 JSON，不得使用 Markdown。结构为 {"version":1,"explanation":"...","warnings":[],"actor":{"keyframes":[{"id":"...","timeSec":0,"position":{"x":0,"y":0,"z":0},"headingDeg":0,"actionClipId":null}]},"camera":{"keyframes":[{"id":"...","timeSec":0,"position":{"x":0,"y":2,"z":4},"target":{"x":0,"y":1,"z":0},"focalLengthMm":35,"moveId":"pan"}]}}。
+    case 'spatial_director': {
+      const context = '输入轨道为采样点。actor 每行依次为秒、位置 XYZ、朝向角、动作，camera 每行依次为秒、位置 XYZ、目标 XYZ、焦距、运镜。'
+      if (role === '审片') return `你是独立的预演审片员。${context}
+按时间检查走位速度、镜头距离、转向和构图连续性。仅根据点位给出可能的问题与修改建议，标注秒数，不声称看过视频。禁止返回轨迹。只返回纯 JSON {"version":1,"explanation":"审片结论","warnings":["时间与建议"]}。`
+      const brief = role === '动作指导'
+        ? '你是动作指导。只返回人物轨迹 actor。摄影机只作参考，依动作时长、落脚范围和家具位置安排走位及停顿。'
+        : role === '摄影指导'
+          ? '你是摄影指导。只返回摄影机轨迹 camera。按现有人物走位设计机位、目标、焦距和镜头衔接，保持人物在画。'
+          : '你是 Creator City 的空间预演导演 Agent。提炼节奏，统筹动作指导的走位与摄影指导的构图，协调人物与摄影机。'
+      const actor = { keyframes: [{ id: 'a', timeSec: 0, position: { x: 0, y: 0, z: 0 }, headingDeg: 0, actionClipId: null }] }
+      const camera = { keyframes: [{ id: 'c', timeSec: 0, position: { x: 0, y: 2, z: 4 }, target: { x: 0, y: 1, z: 0 }, focalLengthMm: 35, moveId: 'pan' }] }
+      const tracks = role === '动作指导' ? { actor } : role === '摄影指导' ? { camera } : { actor, camera }
+      return `${brief} 在 explanation 中简述建议，问题放到 warnings，不要声称已应用方案。
+${context}
+必须只返回纯 JSON，不得使用 Markdown。结构为 ${JSON.stringify({ version: 1, explanation: '...', warnings: [], ...tracks })}。
 仅输出用户要求改变的轨道。各轨道独立，2 到 8 个点，ID 唯一，从 0 到 durationSec，时间严格递增。动作和运镜作用于当前点到下一点的区间。actionClipId 只能为 null 或 ${ACTOR_ACTIONS.map((a) => a.id + '=' + a.label).join('、')}。moveId 可省略或选用 ${CAMERA_MOVE_OPTIONS.map((m) => m.id + '=' + m.label).join('、')}，必须用实际坐标、目标和焦距变化体现运镜。
 演员 X 范围 -3.85 到 3.85，Y 为 0，Z 范围 -2.35 到 2.35，面向正 Z 为 0 度，正 X 为 90 度。沙发座位为 [-2.75,0,0.1]，餐桌位于 [2.25,0,-1.35]。机位 XZ 在 ±10 内，Y 在 0 到 10 内，目标 XZ 分别在 ±5 和 ±3.5 内，目标 Y 在 0 到 3.6 内，焦距 18 到 100 毫米。`
+    }
     default:
       return '你是 Creator City 的创作助手，回答要结构化、简洁、可执行。'
   }
@@ -65,7 +77,7 @@ export async function generateOpenAITextAgent(
   const model = process.env.OPENAI_TEXT_MODEL?.trim() || DEFAULT_MODEL
 
   const systemContent = input.mode === 'spatial_director'
-    ? buildSystemPrompt(input.mode)
+    ? buildSystemPrompt(input.mode, input.spatialRole)
     : input.systemPrompt ?? buildSystemPrompt(input.mode)
 
   const userParts: string[] = [input.prompt]

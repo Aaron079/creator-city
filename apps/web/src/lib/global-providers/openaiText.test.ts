@@ -40,6 +40,17 @@ describe('buildSystemPrompt', () => {
     assert.ok(prompt.includes('摄影指导'))
   })
 
+  test('spatial roles receive distinct fixed briefs with independent track or notes contracts', () => {
+    const actor = buildSystemPrompt('spatial_director', '动作指导')
+    const camera = buildSystemPrompt('spatial_director', '摄影指导')
+    const review = buildSystemPrompt('spatial_director', '审片')
+    assert.match(actor, /只返回人物轨迹/)
+    assert.match(camera, /只返回摄影机轨迹/)
+    assert.match(review, /禁止返回轨迹/)
+    assert.doesNotMatch(review, /keyframes/)
+    assert.equal(buildSystemPrompt('generic', '审片'), buildSystemPrompt('generic'))
+  })
+
   test('spatial_director ignores a client supplied system prompt', async () => {
     const originalKey = process.env.OPENAI_API_KEY
     const originalFetch = globalThis.fetch

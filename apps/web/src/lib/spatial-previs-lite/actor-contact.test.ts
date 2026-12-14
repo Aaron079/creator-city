@@ -4,6 +4,9 @@ import test from 'node:test'
 import { Euler, Quaternion, Vector3, type Bone, type SkinnedMesh } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { actorMotionJointNameForRigBone, sampleActorPose } from './actor-motion'
+import { buildActorRoute } from './actor-routing'
+import { sampleActorPerformance } from './actor-performance'
+import { createDefaultSpatialPrevis } from './state'
 import { createGroundSampler } from './actor-contact'
 import { SOFA, ACTOR_SOFA_SEAT_POSITION } from './room-layout'
 
@@ -18,9 +21,14 @@ test('ground probes match the rendered skin and seated body clears the cushion',
   }))
   const ground = createGroundSampler(mesh)
   const vertex = new Vector3()
-  for (const action of ['idle', 'sit-down', 'kneel', 'walk-cycle', 'dance', 'combat', 'takeoff'] as const) {
+  const frames = createDefaultSpatialPrevis('contact').actor.keyframes
+  const route = buildActorRoute([frames[0]!, { ...frames[1]!, actionClipId: 'sit-down', position: ACTOR_SOFA_SEAT_POSITION }, frames[2]!])
+  for (const action of ['idle', 'sit-down', 'kneel', 'walk-cycle', 'dance', 'combat', 'takeoff', 'approach'] as const) {
     for (let step = 0; step <= 12; step++) {
-      const pose = sampleActorPose(action, step / 12, step / 12)
+      // Heel contact during the slow approach previously exceeded the 1 mm rendering offset.
+      const pose = action === 'approach'
+        ? sampleActorPerformance(route, (72 + step) / 24).pose
+        : sampleActorPose(action, step / 12, step / 12)
       for (const { bone, name, position, rotation } of bones) {
         bone.quaternion.copy(rotation)
         if (name === 'root') bone.position.copy(position).add(new Vector3(...pose.rootOffset))
@@ -34,6 +42,7 @@ test('ground probes match the rendered skin and seated body clears the cushion',
         floor = Math.min(floor, vertex.y - base)
         if (action === 'sit-down' && vertex.z + ACTOR_SOFA_SEAT_POSITION.z < SOFA.frontZ) seat = Math.min(seat, vertex.y - base)
       }
+      if (action === 'approach') assert.ok(floor >= -0.001, 'heel under floor at frame ' + (72 + step))
       assert.ok(Math.abs(floor) <= 0.004, `${action} step ${step} ground error ${floor}m`)
       assert.ok(seat >= SOFA.seatHeight - 0.005, `${action} step ${step} sinks into the seat at ${seat}m`)
       if (action === 'sit-down' && step === 12) assert.ok(seat <= SOFA.seatHeight + 0.008)

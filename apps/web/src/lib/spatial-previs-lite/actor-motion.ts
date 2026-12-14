@@ -1,3 +1,5 @@
+import { walkSample } from './actor-gait'
+import { plantSeat, plantStride } from './actor-legs'
 import type { SpatialActorKeyframe } from './state'
 
 export const ACTOR_ACTIONS = [
@@ -52,17 +54,6 @@ function actionPhase(action: ActorActionId, elapsed: number, progress: number, t
   return cyclesPerSecond ? ((elapsed * cyclesPerSecond) % 1 + 1) % 1 : progress
 }
 
-function walkingLeg(phase: number): { hip: number; knee: number; ankle: number; toe: number } {
-  if (phase < 0.6) {
-    const stance = phase / 0.6
-    const toeOff = Math.max(0, Math.min(1, (phase - 0.42) / 0.18))
-    return { hip: -0.5 + stance, knee: 0.04 + 0.12 * Math.sin(Math.PI * stance), ankle: -0.12 + 0.16 * stance, toe: 0.2 * toeOff }
-  }
-  const swing = (phase - 0.6) / 0.4
-  const eased = swing * swing * (3 - 2 * swing)
-  return { hip: 0.5 - eased, knee: 0.04 + 0.48 * Math.sin(Math.PI * swing), ankle: -0.16 * Math.sin(Math.PI * swing), toe: -0.08 * Math.sin(Math.PI * swing) }
-}
-
 export function sampleActorAction(keyframes: SpatialActorKeyframe[], timeSec: number, traveledDistance?: number): ActorActionSample {
   const frames = [...keyframes].sort((left, right) => left.timeSec - right.timeSec)
   if (!frames.length) return { action: 'idle', progress: 0, phase: 0 }
@@ -113,7 +104,7 @@ export function blendActorPoses(from: ActorPose, to: ActorPose, amount: number):
   }
 }
 
-export function sampleActorPose(action: ActorActionId, progress: number, phase: number): ActorPose {
+export function sampleActorPose(action: ActorActionId, progress: number, phase: number, stride = 1.3): ActorPose {
   const joints: ActorPose['joints'] = {}
   let rootLift = 0
   const rootOffset: ActorPose['rootOffset'] = [0, 0, 0]
@@ -130,37 +121,29 @@ export function sampleActorPose(action: ActorActionId, progress: number, phase: 
   switch (action) {
     case 'walk-cycle': {
       rootLift = 0.015 + Math.abs(Math.sin(phase * Math.PI * 2)) * 0.02
-      rootOffset[0] = 0.04 * step
-      {
-        const left = walkingLeg(phase)
-        const right = walkingLeg((phase + 0.5) % 1)
-        add('upperleg01.L', left.hip); add('upperleg01.R', right.hip)
-        add('lowerleg01.L', left.knee); add('lowerleg01.R', right.knee)
-        add('lowerleg02.L', 0.015 * left.knee); add('lowerleg02.R', 0.015 * right.knee)
-        add('foot.L', left.ankle); add('foot.R', right.ankle)
-        add('toe1-1.L', left.toe); add('toe1-1.R', right.toe)
-      }
-      const swing = -Math.cos((phase - 0.05) * Math.PI * 2)
-      arm('L', 0.34 * swing - 0.07, -0.59 + 0.13 * swing)
-      arm('R', -0.34 * swing - 0.07, -0.59 - 0.13 * swing)
+      rootOffset[0] = walkSample('sway', phase) + 0.012 * step
+      plantStride({ rootLift, rootOffset, joints }, phase, stride)
+      // Remove the source actor's arm bias before fitting the A-pose offsets.
+      const amplitude = Math.sqrt(stride / 1.3)
+      const swing = amplitude * (walkSample('L.shoulder', phase) - 0.047)
+      arm('L', 1.12 * swing - 0.07, -0.59 + walkSample('L.elbow', phase) - 0.267)
+      arm('R', 1.65 * amplitude * (walkSample('R.shoulder', phase) + 0.163) - 0.07, -0.59 + walkSample('R.elbow', phase) - 0.48)
       add('upperarm02.L', 0.035 * swing); add('upperarm02.R', -0.035 * swing)
       add('lowerarm02.L', 0.04 * swing); add('lowerarm02.R', -0.04 * swing)
       add('wrist.L', 0, 0, 0.035 * step); add('wrist.R', 0, 0, -0.035 * step)
-      add('pelvis.L', 0, 0, 0.025 * step); add('pelvis.R', 0, 0, -0.025 * step)
-      add('spine03', 0, 0.035 * step, 0.025 * step)
+      add('spine03', walkSample('lean', phase) + 0.042, 0.55 * walkSample('twist', phase), 0.02 * step)
       add('neck03', 0, -0.035 * step); add('head', 0, 0.035 * step)
       break
     }
     case 'sit-down': {
       const t = progress * progress * (3 - 2 * progress)
-      const lower = Math.max(0, Math.min(1, (progress - 0.35) / 0.65))
-      rootOffset[1] = -0.4 * lower * lower * (3 - 2 * lower)
+      rootOffset[1] = -0.4 * t * t
       rootOffset[2] = -0.5 * t
-      add('upperleg01.L', -1.45 * t); add('upperleg01.R', -1.45 * t)
-      add('lowerleg01.L', 1 * t); add('lowerleg01.R', 1 * t)
-      add('foot.L', 0.38 * t); add('foot.R', 0.38 * t)
-      add('spine03', -0.12 * t); add('spine04', -0.06 * t)
-      for (const side of ['L', 'R'] as const) arm(side, -0.09 + 0.33 * t, -0.65 + 0.91 * t, 0, 0.12 * t)
+      plantSeat({ rootLift, rootOffset, joints })
+      const lean = Math.sin(Math.PI * t)
+      add('spine03', 0.02 * t + 0.18 * lean); add('spine04', 0.025 * t + 0.08 * lean)
+      add('neck03', -0.12 * lean)
+      for (const side of ['L', 'R'] as const) arm(side, -0.09 + 0.34 * t + 0.26 * lean, -0.65 + 0.99 * t, 0, 0.12 * t)
       break
     }
     case 'kneel': {

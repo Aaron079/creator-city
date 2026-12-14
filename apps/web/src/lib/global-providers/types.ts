@@ -6,6 +6,8 @@
  * Server-side only. Do not import from client components.
  */
 
+import type { DirectorRole } from '../spatial-previs-lite/director-plan'
+
 export type GlobalTextAgentMode =
   | 'prompt_optimize'
   | 'storyboard'
@@ -19,6 +21,7 @@ export type GlobalTextAgentInput = {
   projectContext?: string
   nodeContext?: string
   mode?: GlobalTextAgentMode
+  spatialRole?: DirectorRole
 }
 
 export type GlobalTextAgentOutput = {

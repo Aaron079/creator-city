@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import type { DirectorPlan, DirectorScope } from '@/lib/spatial-previs-lite/director-plan'
-import { DIRECTOR_SCOPES, applyDirectorPlan, directorContext, parseDirectorPlan, reviewDirectorPlan, scopeDirectorPlan } from '@/lib/spatial-previs-lite/director-plan'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { DirectorPlan, DirectorRole, DirectorScope } from '@/lib/spatial-previs-lite/director-plan'
+import { DIRECTOR_ROLES, DIRECTOR_SCOPES, applyDirectorPlan, directorContext, parseDirectorPlan, parseReviewNotes, scopeDirectorPlan } from '@/lib/spatial-previs-lite/director-plan'
+import { REHEARSALS, localRehearsal, mergeRolePlan, reviewRehearsal } from '@/lib/spatial-previs-lite/director-team'
 import type { SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { ACTOR_ACTIONS } from '@/lib/spatial-previs-lite/actor-motion'
 import { CAMERA_MOVE_OPTIONS } from '@/lib/spatial-previs-lite/camera-moves'
@@ -21,6 +22,12 @@ export default function SpatialDirectorAgent({ state, onApply, previewActive, on
   const [baseline, setBaseline] = useState('')
   const [applyActor, setApplyActor] = useState(true)
   const [applyCamera, setApplyCamera] = useState(true)
+  const [task, setTask] = useState<(typeof REHEARSALS)[number]>('走位跟拍')
+  const [role, setRole] = useState<DirectorRole>('导演')
+  const [fineDraft, setFineDraft] = useState<SpatialPrevisState | null>(null)
+  const [briefs, setBriefs] = useState<Partial<Record<DirectorRole, DirectorPlan>>>({})
+  const [notes, setNotes] = useState<{ source: SpatialPrevisState; result: DirectorPlan } | null>(null)
+  const request = useRef<AbortController | null>(null)
   const [busy, setBusy] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
   const [scope, setScope] = useState<DirectorScope>('联合编排')
@@ -35,47 +42,81 @@ export default function SpatialDirectorAgent({ state, onApply, previewActive, on
         ...plan, actor: applyActor ? plan.actor : undefined, camera: applyCamera ? plan.camera : undefined,
       }), state.durationSec)
       const draft = applyDirectorPlan(state, selected)
-      return { draft, advice: reviewDirectorPlan(selected, draft), error: '' }
+      return { draft, selected, error: '' }
     } catch (cause) {
-      return { draft: null, advice: [], error: cause instanceof Error ? cause.message : '请检查点位。' }
+      return { draft: null, selected: null, error: cause instanceof Error ? cause.message : '请检查点位。' }
     }
   }, [plan, state, stale, applyActor, applyCamera])
 
   const draft = review?.draft ?? null
+  const fps = draft === fineDraft ? 24 : 4
+  const inspection = useMemo(() => review?.selected ? reviewRehearsal(review.selected, review.draft, fps) : null, [review, fps])
+  const blocked = busy || analyzing || (!!plan && !draft)
+  const source = draft ?? state
+  const scopeConflict = (scope === '仅改机位' && role === '动作指导') || (scope === '仅改人物' && role === '摄影指导')
+  useEffect(() => () => request.current?.abort(), [current])
   useEffect(() => { if (previewActive) onPreview?.(draft) }, [previewActive, draft, onPreview])
   useEffect(() => () => onPreview?.(null), [onPreview])
 
-  function offer(next: DirectorPlan) {
+  function offer(next: DirectorPlan, author: Exclude<DirectorRole, '审片'> = '导演') {
+    const proposal = mergeRolePlan(plan, next, author)
+    parseDirectorPlan(JSON.stringify(proposal), state.durationSec)
     setError('')
-    setPlan(next)
+    setNotes(null)
+    setBriefs(old => author === '导演' ? { 导演: next } : { ...old, [author]: next })
+    setPlan(proposal)
     onPreview?.(null)
     setBaseline(current)
-    setApplyActor(!!next.actor)
-    setApplyCamera(!!next.camera)
+    if (!plan || author !== '摄影指导') setApplyActor(!!proposal.actor)
+    if (!plan || author !== '动作指导') setApplyCamera(!!proposal.camera)
+  }
+
+  function roleScope(author: DirectorRole): DirectorScope {
+    return author === '动作指导' ? '仅改人物' : author === '摄影指导' ? '仅改机位' : scope
+  }
+
+  function rehearse(author: Exclude<DirectorRole, '审片'>) {
+    if (blocked) return
+    try {
+      const next = localRehearsal(source, author === '导演' ? task : '走位跟拍', roleScope(author))
+      offer(next, author)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '无法生成本地提案。')
+    }
   }
 
   async function propose() {
-    if (!instruction.trim() || busy || analyzing || (plan && !draft)) return
+    if (!instruction.trim() || blocked || scopeConflict || request.current) return
+    const controller = new AbortController()
+    request.current = controller
     setBusy(true)
     setError('')
     try {
       const response = await fetch('/api/agents/text', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'spatial_director',
-          prompt: scope + '。' + instruction.trim(),
+          spatialRole: role,
+          prompt: (role === '审片' ? '只提供审片意见' : roleScope(role)) + '。' + instruction.trim(),
           projectId: state.projectId,
-          nodeContext: directorContext(draft ?? state),
+          nodeContext: directorContext(source),
         }),
       })
       const body = await response.json() as { success?: boolean; text?: string; message?: string }
+      if (controller.signal.aborted) return
       if (!response.ok || !body.success || typeof body.text !== 'string') throw new Error(body.message || '导演 Agent 暂时无法返回方案。')
-      const parsed = parseDirectorPlan(body.text, state.durationSec)
-      offer(scopeDirectorPlan(parsed, scope))
+      if (role === '审片') {
+        setNotes({ source, result: parseReviewNotes(body.text) })
+      } else {
+        const parsed = parseDirectorPlan(body.text, state.durationSec)
+        offer(scopeDirectorPlan(parsed, roleScope(role)), role)
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '导演方案解析失败，现有点位未改变。')
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : '导演方案解析失败，现有点位未改变。')
     } finally {
+      request.current = null
       setBusy(false)
     }
   }
@@ -83,6 +124,9 @@ export default function SpatialDirectorAgent({ state, onApply, previewActive, on
   function discard() {
     onPreview?.(null)
     setPlan(null)
+    setBriefs({})
+    setNotes(null)
+    setFineDraft(null)
     setError('')
   }
 
@@ -112,39 +156,79 @@ export default function SpatialDirectorAgent({ state, onApply, previewActive, on
     <details onToggle={(event) => { if (event.target === event.currentTarget && !event.currentTarget.open) onPreview?.(null) }} className="rounded-lg border border-cyan-100/15 bg-cyan-100/[0.035] text-white/80">
       <summary className="cursor-pointer list-none px-3 py-2.5 text-[11px] font-semibold text-cyan-50/90">✦ Creator City 导演 Agent <span className="ml-1 font-normal text-white/60">视频参考 · 动作与运镜</span></summary>
       <div className="space-y-2.5 border-t border-white/[0.07] px-3 py-3">
-        <SpatialReferenceVideo state={state} busy={analyzing || busy} onBusy={setAnalyzing} onPlan={offer} />
-        <details className="space-y-2">
-        <summary className="cursor-pointer text-[11px] font-medium text-cyan-100">导演、动作指导与摄影指导 · AI 编排</summary>
-          <select aria-label="编排范围" value={scope} onChange={(event) => setScope(event.target.value as DirectorScope)} disabled={busy} className="w-full rounded border border-white/15 bg-slate-900 px-2 py-1.5 text-[11px]">
+        <SpatialReferenceVideo state={state} busy={analyzing || busy} onBusy={setAnalyzing} onPlan={next => offer(next)} />
+        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+          <select aria-label="编排范围" value={scope} onChange={(event) => setScope(event.target.value as DirectorScope)} disabled={busy} className="min-w-0 rounded border border-white/15 bg-slate-900 px-2 py-1.5">
             {DIRECTOR_SCOPES.map((name) => <option key={name}>{name}</option>)}
+          </select>
+          <select aria-label="本地排练任务" value={scope === '仅改机位' ? '走位跟拍' : task} onChange={event => setTask(event.target.value as typeof task)} disabled={busy || scope === '仅改机位'} className="min-w-0 rounded border border-white/15 bg-slate-900 px-2 py-1.5 disabled:opacity-50">
+            {REHEARSALS.map(name => <option key={name}>{name}</option>)}
+          </select>
+          <button type="button" onClick={() => rehearse('导演')} disabled={blocked} className="col-span-2 rounded-md bg-cyan-100/10 px-3 py-2 font-medium text-cyan-100 transition hover:bg-cyan-100/15 disabled:opacity-40">
+            {plan ? '重排导演节奏' : '本地四岗联排'} · 免费
+          </button>
+        </div>
+        <details className="space-y-2">
+          <summary className="cursor-pointer text-[11px] font-medium text-cyan-100">AI 编排 · 按角色单次调用</summary>
+          <select aria-label="AI 角色" value={role} onChange={event => setRole(event.target.value as DirectorRole)} disabled={busy} className="w-full rounded border border-white/15 bg-slate-900 px-2 py-1.5 text-[11px]">
+            {DIRECTOR_ROLES.map(name => <option key={name}>{name}</option>)}
           </select>
           <label className="grid gap-1.5 text-[11px] text-white/45" htmlFor="spatial-director-instruction">导演意图
             <textarea
               id="spatial-director-instruction"
               value={instruction}
+              disabled={busy}
               onChange={(event) => setInstruction(event.target.value)}
               maxLength={1200}
               rows={3}
-              placeholder="例如：人物从入口走到桌边；摄影机独立向前跟拍，最后停在中景。"
+              placeholder="人物从入口走到桌边，摄影机向前跟拍，最后停在中景。"
               className="resize-y rounded-md border border-white/10 bg-black/20 px-2.5 py-2 text-[11px] leading-5 text-white/85 outline-none placeholder:text-white/25 focus:border-cyan-100/35"
             />
           </label>
           <div className="flex items-center justify-between gap-2 text-[11px] text-white/60">
-            <span>单次调用 · 发送指令和{plan ? '勾选后的预演' : '原预演'}点位，不上传视频</span>
-            <span>本次预计 5 积分</span>
+            {scopeConflict ? <span className="text-amber-100">所选角色超出编排范围，请调整范围或切换角色。</span>
+              : <span>{role === '审片' ? '只返回意见' : roleScope(role)} · 发送指令及{plan ? '勾选后的预演' : '原预演'}点位，不上传视频</span>}
           </div>
-          <button type="button" onClick={propose} disabled={!instruction.trim() || busy || analyzing || (!!plan && !draft)} className="w-full rounded-md border border-cyan-100/20 bg-cyan-200/[0.09] px-3 py-2 text-[11px] font-medium text-cyan-50 transition hover:bg-cyan-200/[0.15] disabled:cursor-not-allowed disabled:opacity-40">
-            {busy ? '正在整理导演方案…' : plan ? '根据当前提案重新编排 · 预计 5 积分' : '生成可审阅方案 · 预计 5 积分'}
+          <button type="button" onClick={propose} disabled={!instruction.trim() || blocked || scopeConflict} className="w-full rounded-md border border-cyan-100/20 bg-cyan-200/[0.09] px-3 py-2 text-[11px] font-medium text-cyan-50 transition hover:bg-cyan-200/[0.15] disabled:cursor-not-allowed disabled:opacity-40">
+            {busy ? `${role}处理中…` : `调用 AI ${role} · 预计 5 积分`}
           </button>
         </details>
         {error ? <p role="alert" className="text-[11px] leading-4 text-rose-200">{error}</p> : null}
+        {notes?.source === source && (
+          <div className="space-y-1 text-[11px] text-amber-100" aria-live="polite">
+            <p>AI 审片 · {notes.result.explanation}</p>
+            {notes.result.warnings.map((note, i) => <p key={i}>{note}</p>)}
+            <button type="button" onClick={() => setNotes(null)} className="text-white/60">忽略审片意见</button>
+          </div>
+        )}
         {plan ? (
           <fieldset disabled={busy || analyzing} className="min-w-0 space-y-2 rounded-md border border-white/10 bg-black/20 p-2.5" aria-live="polite">
-            <p className="text-[11px] leading-5 text-white/75">{plan.explanation}</p>
+            {DIRECTOR_ROLES.map(name => {
+              const brief = briefs[name]
+              if (!brief || (name === '动作指导' && !applyActor) || (name === '摄影指导' && !applyCamera)) return null
+              return <div key={name} className="text-[11px] leading-5 text-white/75">
+                <p>{name} · {brief.explanation}</p>
+                {brief.warnings.map((warning, i) => <p key={i} className="text-amber-100/70">提示 · {warning}</p>)}
+              </div>
+            })}
+            {inspection && draft && <div className="space-y-1 text-[11px] leading-5 text-white/70">
+              {plan.actor && <div className="flex flex-wrap items-center justify-between gap-1">
+                <span>动作指导 · {applyActor ? draft.actor.keyframes.length + ' 个走位点' : '使用原轨迹'}</span>
+                <button type="button" className="text-cyan-100 hover:underline disabled:opacity-40" disabled={!applyActor || scope === '仅改机位'} onClick={() => rehearse('动作指导')}>重排人物走位</button>
+              </div>}
+              {plan.camera && <div className="flex flex-wrap items-center justify-between gap-1">
+                <span>摄影指导 · {applyCamera ? draft.camera.keyframes.length + ' 个机位点' : '使用原轨迹'}</span>
+                <button type="button" className="text-cyan-100 hover:underline disabled:opacity-40" disabled={!applyCamera || scope === '仅改人物'} onClick={() => rehearse('摄影指导')}>重排摄影机</button>
+              </div>}
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span>审片 · 每秒 {fps} 帧 · {inspection.blocking.length ? `${inspection.blocking.length} 处构图提醒` : '人物中心在画'}</span>
+                <button type="button" className="text-cyan-100 hover:underline disabled:opacity-60" disabled={fps === 24} onClick={() => setFineDraft(draft)}>{fps === 24 ? '逐帧已检查' : '重新审片 · 24 帧'}</button>
+              </div>
+              {inspection.blocking.slice(0, 4).map(issue => <p key={issue.time} className="text-amber-100">{issue.time.toFixed(2)}s · {issue.label}</p>)}
+            </div>}
             {stale ? <p role="alert" className="text-[11px] text-amber-200">原轨迹已变化，请忽略旧方案并重新提取或编排。</p> : null}
-            {plan.warnings.map((warning, index) => <p key={`${index}-${warning}`} className="text-[11px] leading-4 text-amber-100/70">提示：{warning}</p>)}
             {review?.error && <p role="alert" className="text-[11px] text-rose-200">{review.error}</p>}
-            {review?.advice.map((text) => <p key={text} className="text-[11px] text-amber-100">本地检查 · {text}</p>)}
+            {inspection?.advice.map((text) => <p key={text} className="text-[11px] text-amber-100">本地检查 · {text}</p>)}
             {onPreview && <button type="button" aria-pressed={previewActive && !!draft} disabled={!draft} onClick={() => onPreview(previewActive ? null : draft)}
               className="w-full rounded border border-cyan-100/30 px-2 py-1.5 text-[11px] text-cyan-100 disabled:opacity-40">{previewActive && draft ? '对比原轨迹' : '在导演台预览选中轨迹'}</button>}
             <div className="space-y-1.5 border-t border-white/[0.07] pt-2">

@@ -651,7 +651,7 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
             </div>
             <div className="mt-auto space-y-2 border-t border-white/[0.07] py-2 pl-3 pr-8">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] leading-4 text-white/45">本机导出 · 目标 1080p / 24fps</span>
+                <span className="text-[11px] leading-4 text-white/45">1080p / 24fps · <a href="/assets/spatial-previs/ASSETS.md" target="_blank" rel="noopener" className="underline underline-offset-2" title="Open Motion Project · ACCAD/The Ohio State University · CC BY 3.0 · 步行曲线经采样及骨骼适配">动捕署名</a></span>
                 {isRecording ? (
                   <button type="button" onClick={stopRecording} className="h-7 rounded-md border border-rose-200/25 bg-rose-300/10 px-2.5 text-[11px] font-medium text-rose-100">停止导出 · {Math.round(100 * timeSec / state.durationSec)}%</button>
                 ) : previewVideoUrl ? (

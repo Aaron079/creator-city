@@ -37,13 +37,14 @@ export function reviewLinks(video: ProjectVideo) {
 
 // Project the actor's torso into the same 16:9 camera as the exported preview.
 // A close-up can crop the feet intentionally, so do not reject cropped limbs.
-export function inspectBlocking(state: SpatialPrevisState): ReviewIssue[] {
+export function inspectBlocking(state: SpatialPrevisState, fps: 4 | 24 = 4): ReviewIssue[] {
   const route = buildActorRoute(state.actor.keyframes)
   const camera = new PerspectiveCamera(50, 16 / 9, 0.01, 100)
   const point = new Vector3()
   const issues: ReviewIssue[] = []
   let previous = ''
-  for (let time = 0; time <= state.durationSec; time += 0.25) {
+  for (let sample = 0; sample <= Math.ceil(state.durationSec * fps); sample++) {
+    const time = Math.min(sample / fps, state.durationSec)
     const { frame, pose } = sampleActorPerformance(route, time)
     const actor = frame.position
     const { position, target, focalLengthMm } = sampleFollowCameraFrame(state, time, actor, route)

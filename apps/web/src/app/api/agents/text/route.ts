@@ -11,6 +11,7 @@
  */
 
 import { NextResponse } from 'next/server'
+import { DIRECTOR_ROLES } from '@/lib/spatial-previs-lite/director-plan'
 import { generateOpenAITextAgent } from '@/lib/global-providers/openaiText'
 import type { GlobalTextAgentMode } from '@/lib/global-providers/types'
 import { setupBilling, finalizeBilling } from '@/lib/credits/billing-middleware'
@@ -54,6 +55,10 @@ export async function POST(request: Request) {
       ? (rawMode as GlobalTextAgentMode)
       : undefined
 
+  const spatialRole = mode === 'spatial_director' ? DIRECTOR_ROLES.find(role => role === b.spatialRole) : undefined
+  if (mode === 'spatial_director' && b.spatialRole !== undefined && !spatialRole) {
+    return err('INVALID_SPATIAL_ROLE', '未知的导演台角色。')
+  }
   const systemPrompt = rawMode !== 'spatial_director' && typeof b.systemPrompt === 'string'
     ? b.systemPrompt.slice(0, MAX_SYSTEM_PROMPT_LENGTH)
     : undefined
@@ -82,6 +87,7 @@ export async function POST(request: Request) {
     systemPrompt,
     projectContext,
     nodeContext,
+    spatialRole,
     mode,
   })
 

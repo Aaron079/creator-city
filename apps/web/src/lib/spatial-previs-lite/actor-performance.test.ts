@@ -56,3 +56,35 @@ test('a stale previs cannot follow the user into a different project', () => {
   assert.equal(spatialPrevisForProject(state, null), undefined)
   assert.equal(spatialPrevisForProject(state, 'project-a'), state)
 })
+
+test('a slow two-metre approach takes several distinct steps before the final mark', () => {
+  const route = buildActorRoute([
+    { ...frames[0]!, position: { x: -1, y: 0, z: 1 } },
+    { ...frames[1]!, position: { x: 1, y: 0, z: 1 } },
+  ])
+  const swing = Array.from({ length: 145 }, (_, i) => sampleActorPerformance(route, i / 24).pose.joints['upperarm01.L']![0])
+  const changes = swing.filter((angle, i) => i > 0 && (angle + 0.07) * (swing[i - 1]! + 0.07) < 0).length
+  assert.ok(changes >= 6, changes + ' arm swings in six seconds')
+})
+
+test('arrivals from either side keep the same turn direction around the 180 degree seam', () => {
+  for (const timeSec of [2.75, 6]) {
+    const seat = { ...frames[1]!, timeSec, actionClipId: 'sit-down', position: ACTOR_SOFA_SEAT_POSITION }
+    for (const x of [-2, -3.5]) {
+      const start = { ...frames[0]!, position: { x, y: 0, z: 1 } }
+      const route = buildActorRoute([start, seat])
+      let previous = sampleActorPerformance(route, 0).frame.headingDeg
+      for (let i = 1; i <= timeSec * 24; ++i) {
+        const heading = sampleActorPerformance(route, i / 24).frame.headingDeg
+        const delta = Math.abs((heading - previous + 540) % 360 - 180)
+        assert.ok(delta <= 12, 'abrupt heading change of ' + delta + ' at ' + i / 24)
+        previous = heading
+      }
+    }
+  }
+})
+
+test('a long seated stop settles before the actor stands to depart', () => {
+  const route = buildActorRoute([frames[0]!, { ...frames[1]!, actionClipId: 'sit-down', position: ACTOR_SOFA_SEAT_POSITION }, frames[2]!])
+  assert.deepEqual(sampleActorPerformance(route, 6.5).pose, sampleActorPerformance(route, 6).pose)
+})

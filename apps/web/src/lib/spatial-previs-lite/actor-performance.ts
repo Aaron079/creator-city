@@ -39,14 +39,19 @@ export function sampleActorPerformance(route: ActorRoute, time: number) {
       if (!frame.manualHeading) {
         const a = sampleActorRoute(route, time - 0.26)
         const b = sampleActorRoute(route, time + 0.26)
-        const tangent = Math.atan2(b.x - a.x, b.z - a.z) * 180 / Math.PI
+        // At the approach to the seat, atan2(0, -z) returns +180 even
+        // after a left turn. Keep the same side of the seam until seated.
+        const leftApproach = to === 'sit-down' && b.x === a.x && route.frames[index]!.position.x > next.position.x
+        const tangent = leftApproach && b.z < a.z ? -180 : Math.atan2(b.x - a.x, b.z - a.z) * 180 / Math.PI
         const heading = start > segment.startTime ? turn(frame.headingDeg, tangent, (time - start) / 0.32) : tangent
         frame.headingDeg = (to !== null && to !== 'walk-cycle' && to !== 'idle') || index === route.segments.length - 1 || next.manualHeading
-          ? turn(heading, next.headingDeg, 1 - (end - time) / 0.36) : heading
+          ? turn(heading, to === 'sit-down' ? 0 : next.headingDeg, 1 - (end - time) / Math.min(to === 'sit-down' ? 1.05 : 0.65, end - start)) : heading
       }
-      const distance = sampleActorRouteDistance(route, time)
-      const phase = (distance / 1.3 + 0.25) % 1
-      const stride = sampleActorPose('walk-cycle', 1, phase)
+      // Shorten the stride on slow marks. The feet and gait clock must use the same travel length.
+      const distance = sampleActorRouteDistance(route, time) - sampleActorRouteDistance(route, start)
+      const length = Math.min(1.3, Math.max(0.42, 1.6 * segment.totalLength / (end - start)))
+      const phase = (distance / length + 0.25) % 1
+      const stride = sampleActorPose('walk-cycle', 1, phase, length)
       const ramp = Math.min(0.32, (end - start) / 3)
       const weight = clamp(Math.min(time - start, end - time) / ramp)
       const entering = time < start + ramp
@@ -54,6 +59,9 @@ export function sampleActorPerformance(route: ActorRoute, time: number) {
       const rest = sampleActorPose(target, 0, 0)
       return { frame, action: 'walk-cycle' as const, pose: blendActorPoses(rest, stride, weight) }
     }
+  }
+  if (!segment && from === 'walk-cycle' && route.segments.at(-1)?.totalLength && time >= route.frames.at(-1)!.timeSec) {
+    return hold('idle', 0)
   }
   const action = sampleActorAction(route.frames, time, sampleActorRouteDistance(route, time))
   const target = sampleActorPose(action.action, action.progress, action.phase)
