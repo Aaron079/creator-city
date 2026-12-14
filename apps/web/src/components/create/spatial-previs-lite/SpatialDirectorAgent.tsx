@@ -4,19 +4,22 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DirectorPlan, DirectorRole, DirectorScope } from '@/lib/spatial-previs-lite/director-plan'
 import { DIRECTOR_ROLES, DIRECTOR_SCOPES, applyDirectorPlan, directorContext, parseDirectorPlan, parseReviewNotes, scopeDirectorPlan } from '@/lib/spatial-previs-lite/director-plan'
 import { REHEARSALS, localRehearsal, mergeRolePlan, reviewRehearsal } from '@/lib/spatial-previs-lite/director-team'
-import type { SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
+import type { InteractionKind, SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { ACTOR_ACTIONS } from '@/lib/spatial-previs-lite/actor-motion'
 import { CAMERA_MOVE_OPTIONS } from '@/lib/spatial-previs-lite/camera-moves'
+import { interactions } from '@/lib/spatial-previs-lite/interaction'
 import SpatialReferenceVideo from './SpatialReferenceVideo'
 
 type Props = {
+  onPair?: (kind: InteractionKind) => void
   state: SpatialPrevisState
   onApply: (state: SpatialPrevisState) => void
   previewActive?: boolean
   onPreview?: (state: SpatialPrevisState | null) => void
 }
 
-export default function SpatialDirectorAgent({ state, onApply, previewActive, onPreview }: Props) {
+export default function SpatialDirectorAgent({ state, onApply, previewActive, onPreview, onPair }: Props) {
+  const [relation, setRelation] = useState<InteractionKind>('shake')
   const [instruction, setInstruction] = useState('')
   const [plan, setPlan] = useState<DirectorPlan | null>(null)
   const [baseline, setBaseline] = useState('')
@@ -156,7 +159,17 @@ export default function SpatialDirectorAgent({ state, onApply, previewActive, on
     <details onToggle={(event) => { if (event.target === event.currentTarget && !event.currentTarget.open) onPreview?.(null) }} className="rounded-lg border border-cyan-100/15 bg-cyan-100/[0.035] text-white/80">
       <summary className="cursor-pointer list-none px-3 py-2.5 text-[11px] font-semibold text-cyan-50/90">✦ Creator City 导演 Agent <span className="ml-1 font-normal text-white/60">视频参考 · 动作与运镜</span></summary>
       <div className="space-y-2.5 border-t border-white/[0.07] px-3 py-3">
-        {state.partner && <p className="text-[11px] text-white/65">编排演员 A 与机位。演员 B 保留手动调度。</p>}
+        {onPair && scope === '联合编排' && !plan && <details className="space-y-2 text-[11px]">
+          <summary className="cursor-pointer font-medium text-teal-100">双人戏 · 按人物关系推荐调度</summary>
+          <div className="flex flex-wrap gap-2">
+            <select aria-label="人物关系" className="rounded border border-white/15 bg-slate-900 px-2 py-1.5" value={relation} onChange={e => setRelation(e.target.value as InteractionKind)}>
+              {Object.entries(interactions).map(([key, item]) => <option key={key} value={key}>{item.relation}</option>)}
+            </select>
+            <button type="button" className="rounded-md bg-teal-100/10 px-3 py-2 text-teal-100 hover:bg-teal-100/20 disabled:opacity-40" disabled={blocked} onClick={() => onPair(relation)}>预览双人建议</button>
+          </div>
+          <p className="leading-5 text-white/70">本地试排 · {interactions[relation].direction}</p>
+        </details>}
+        {state.partner && <p className="text-[11px] text-white/65">以下编排仅调整演员 A 与机位。演员 B 保留手动调度。</p>}
         <SpatialReferenceVideo state={state} busy={analyzing || busy} onBusy={setAnalyzing} onPlan={next => offer(next)} />
         <div className="grid grid-cols-2 gap-1.5 text-[11px]">
           <select aria-label="编排范围" value={scope} onChange={(event) => setScope(event.target.value as DirectorScope)} disabled={busy} className="min-w-0 rounded border border-white/15 bg-slate-900 px-2 py-1.5">

@@ -13,9 +13,9 @@ export type SpatialShot = {
   note: string
 }
 
-export function shotStarts(duration: number, playhead: number, savedStart?: number) {
+export function shotStarts(duration: number, playhead: number, savedStart?: number, interactionStart?: number) {
   const starts = new Set(Array.from({ length: Math.ceil(duration / 5) }, (_, i) => i * 5))
-  for (const time of [playhead, savedStart]) {
+  for (const time of [playhead, savedStart, interactionStart]) {
     if (time !== undefined && time >= 0 && time < duration) starts.add(time)
   }
   return [...starts].sort((a, b) => a - b)

@@ -3,12 +3,16 @@ import { normalizeRoomDimensions, type RoomDimensions, ACTOR_SOFA_SEAT_POSITION,
 
 export type SpatialVec3 = { x: number; y: number; z: number }
 
+export type InteractionKind = 'shake' | 'carry' | 'embrace'
+export type Interaction = { kind: InteractionKind; startSec: number; endSec: number }
+
 export type SpatialActorKeyframe = {
   id: string
   timeSec: number
   position: SpatialVec3
   headingDeg: number
   manualHeading?: boolean
+  lookAtPartner?: true
   actionClipId: string | null
 }
 
@@ -28,6 +32,7 @@ export type SpatialPrevisState = {
   projectId: string
   durationSec: number
   room?: RoomDimensions
+  interaction?: Interaction
   actor: { id: string; name: string; keyframes: SpatialActorKeyframe[] }
   partner?: SpatialPrevisState['actor']
   camera: { id: string; followActor: boolean; keyframes: SpatialCameraKeyframe[] }
@@ -132,6 +137,7 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
           timeSec: clampedTime,
           position: actorPosition,
           headingDeg: finite(record.headingDeg, 0),
+          ...(record.lookAtPartner === true ? { lookAtPartner: true } : {}),
           ...(record.manualHeading === true ? { manualHeading: true } : {}),
           actionClipId,
         }) as T
@@ -153,6 +159,10 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
     return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
   }) : []
   const keyframes = normalizeKeyframes<SpatialActorKeyframe>(partnerFrames, durationSec, [], false)
+  const { kind, startSec, endSec } = asRecord(record.interaction)
+  const interaction: Interaction | undefined = (kind === 'shake' || kind === 'carry' || kind === 'embrace')
+    && typeof startSec === 'number' && typeof endSec === 'number' && startSec >= 0 && startSec < endSec && endSec <= durationSec
+    ? { kind, startSec, endSec } : undefined
   const cameraRecord = asRecord(record.camera)
   const fallbackScale = durationSec / fallback.durationSec
   const actorFallback = fallback.actor.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * fallbackScale }))
@@ -168,7 +178,7 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
       keyframes: normalizeKeyframes(actorRecord.keyframes, durationSec, actorFallback, false),
     },
     ...(typeof partner.id === 'string' && partner.id.trim() && partner.id !== actorId && keyframes.length
-      ? { partner: { id: partner.id, name: typeof partner.name === 'string' ? partner.name : '演员 B', keyframes } } : {}),
+      ? { ...(interaction ? { interaction } : {}), partner: { id: partner.id, name: typeof partner.name === 'string' ? partner.name : '演员 B', keyframes } } : {}),
     camera: {
       id: typeof cameraRecord.id === 'string' ? cameraRecord.id : fallback.camera.id,
       followActor: record.version === 2 && cameraRecord.followActor === true,
@@ -183,6 +193,9 @@ export function resizeSpatialPrevisDuration(state: SpatialPrevisState, durationS
   return normalizeSpatialPrevis({
     ...state,
     durationSec: nextDuration,
+    ...(state.interaction ? { interaction: {
+      kind: state.interaction.kind, startSec: state.interaction.startSec * scale, endSec: state.interaction.endSec * scale,
+    } } : {}),
     actor: {
       ...state.actor,
       keyframes: state.actor.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * scale })),

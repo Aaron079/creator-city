@@ -158,6 +158,7 @@ export function directorContext(state: SpatialPrevisState): string {
   const actors = (keys: SpatialActorKeyframe[]) => sample(keys).map(key => [key.timeSec, ...xyz(key.position), key.headingDeg, key.actionClipId])
   return JSON.stringify({
     durationSec: state.durationSec,
+    interaction: state.interaction,
     actor: actors(state.actor.keyframes),
     partner: state.partner && actors(state.partner.keyframes),
     camera: sample(state.camera.keyframes).map((key) => [key.timeSec, ...xyz(key.position), ...xyz(key.target), key.focalLengthMm, key.cutToNext ? 'cut' : key.moveId ?? null]),

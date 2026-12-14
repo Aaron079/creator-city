@@ -78,7 +78,7 @@ export function dialogueRehearsal(state: SpatialPrevisState): SpatialPrevisState
     id: 'duet-camera-' + i, timeSec, position: { x: 0, y: 1.5, z: 4 }, target: { x: 0, y: 1, z: 0 }, focalLengthMm: 35,
   }))
   let take: SpatialPrevisState = {
-    ...state,
+    ...state, interaction: undefined,
     actor: { ...state.actor, keyframes: part('A', -1) },
     partner: { id: state.actor.id === 'actor-2' ? 'actor-b' : 'actor-2', name: '演员 B', keyframes: part('B', 1) },
     camera: { ...state.camera, followActor: false, keyframes },
@@ -108,6 +108,6 @@ export function seatedRehearsal(state: SpatialPrevisState): SpatialPrevisState {
     { id: 'seat-pair', timeSec: 5.2, position: { x: -2.15, y: 1.4, z: 4.5 }, target: { x: SOFA.x, y: 0.9, z: 0.1 }, focalLengthMm: 30, cutToNext: true },
     { id: 'seat-close', timeSec: 9.5, position: { x: -2.4, y: 1.15, z: 3 }, target: { x: SOFA.x, y: 0.96, z: -0.32 }, focalLengthMm: 47 },
   ]
-  const scene = { ...state, actor, partner, camera: { ...state.camera, followActor: false, keyframes } }
+  const scene = { ...state, interaction: undefined, actor, partner, camera: { ...state.camera, followActor: false, keyframes } }
   return state.durationSec < 12 ? resizeSpatialPrevisDuration({ ...scene, durationSec: 12 }, state.durationSec) : scene
 }

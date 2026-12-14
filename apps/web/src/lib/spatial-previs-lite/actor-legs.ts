@@ -24,7 +24,7 @@ function localAngles(bind: Quaternion, parent: Quaternion, rotation: Quaternion,
 
 // Solve in the mannequin's sagittal frame. Constrain the knee to the forward
 // half-plane, including on the frame where the leg is closest to straight.
-function placeFoot(pose: ActorPose, side: 'L' | 'R', target: Vector3, pitch: number, yaw = 0) {
+export function placeFoot(pose: ActorPose, side: 'L' | 'R', target: Vector3, pitch: number, yaw = 0) {
   const sign = side === 'L' ? 1 : -1
   const [x, y, z] = pose.rootOffset
   const toFoot = target.clone().sub(hip).sub(new Vector3(x * sign, y, z))

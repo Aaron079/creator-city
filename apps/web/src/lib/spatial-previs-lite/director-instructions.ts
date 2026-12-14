@@ -1,3 +1,4 @@
+import { interactionIssue, interactions } from './interaction'
 import { cueLength } from './actor-motion'
 import { sampleActorPerformance } from './actor-performance'
 import { buildActorRoute, sampleActorRoute } from './actor-routing'
@@ -20,8 +21,30 @@ function actionId(frame: SpatialActorKeyframe): string | null {
   return frame.actionClipId && ACTION_INSTRUCTIONS[frame.actionClipId] ? frame.actionClipId : null
 }
 
-export function compileSpatialDirectorInstructions(state: SpatialPrevisState): string {
+export function compileSpatialDirectorInstructions(state: SpatialPrevisState, original = state, offset = 0): string {
   const lines: string[] = []
+  const cue = interactionIssue(original) ? undefined : original.interaction
+  const endTime = offset + state.durationSec
+  if (cue) {
+    const { kind, startSec, endSec } = cue
+    const handoff = (startSec + endSec) / 2
+    if (kind === 'carry') lines.push(`演员 ${offset >= handoff ? 'B 左' : 'A 右'}手持盒，全程只有一个金色盒子。`)
+    if (startSec < endTime && endSec > offset) {
+      const { label } = interactions[kind]
+      const start = Math.max(0, startSec - offset), end = Math.min(state.durationSec, endSec - offset)
+      const phases = {
+        shake: ['双方伸出右手', '右手相握，轻轻上下摆动', '松开双手'],
+        carry: ['A 递出金色盒子，B 伸手承托', '双手共同托稳盒底', 'A 松手，B 收回盒子'],
+        embrace: ['双方张开手臂靠近', '双臂错开高低，侧头环抱', '松手分开'],
+      }
+      const approach = startSec + (endSec - startSec) * 0.32
+      const release = endSec - (endSec - startSec) * 0.32
+      const action = phases[kind].filter((_, i) => i === 0 ? offset < approach
+        : i === 1 ? endTime > approach && offset < release : endTime > release)
+      lines.push(`${start.toFixed(1)}–${end.toFixed(1)} 秒 · ${label}，${action.join('，随后')}。`)
+      if (kind === 'carry' && offset < handoff && handoff < endTime) lines.push(`${(handoff - offset).toFixed(1)} 秒，演员 B 左手接过盒子。`)
+    }
+  }
   function addActor(frames: SpatialActorKeyframe[], label: string) {
     const actorFrames = [...frames].sort((a, b) => a.timeSec - b.timeSec)
     actorFrames.forEach((frame, index) => {
@@ -33,9 +56,11 @@ export function compileSpatialDirectorInstructions(state: SpatialPrevisState): s
         : ''
       const action = actionId(frame)
       if (!action && !label) return
-      const instruction = ACTION_INSTRUCTIONS[action ?? (direction ? 'walk-cycle' : 'idle')]
+      const instruction = cue && action === 'idle' ? direction ? ACTION_INSTRUCTIONS['walk-cycle'] : '人物站定'
+        : ACTION_INSTRUCTIONS[action ?? (direction ? 'walk-cycle' : 'idle')]
+      const gaze = frame.lookAtPartner && state.partner && !cue ? '，看向对方' : ''
       const route = direction ? `，从当前点沿地面${direction}到下一点` : ''
-      lines.push(`${label}${frame.timeSec.toFixed(1)}–${end.toFixed(1)} 秒：${instruction}${route}；朝向 ${Math.round(frame.headingDeg)}°。`)
+      lines.push(`${label}${frame.timeSec.toFixed(1)}–${end.toFixed(1)} 秒：${instruction}${route}${gaze}；朝向 ${Math.round(frame.headingDeg)}°。`)
     })
   }
   addActor(state.actor.keyframes, state.partner ? '演员 A · ' : '')
@@ -92,7 +117,7 @@ export function buildSpatialVideoDraft(state: SpatialPrevisState, start: number)
     actor: { ...state.actor, keyframes: clip(route) },
     partner: state.partner && { ...state.partner, keyframes: clip(buildActorRoute(state.partner.keyframes)) },
     camera: { ...state.camera, keyframes: cameraFrames },
-  })
+  }, state, start)
   const lens = cameraFrames.map(frame => {
     const actor = sampleActorRoute(route, start + frame.timeSec)
     const distance = Math.hypot(frame.position.x - actor.x, frame.position.z - actor.z)

@@ -1,3 +1,4 @@
+import { interactionIssue } from './interaction'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { sampleActorPerformance, stationaryTurn } from './actor-performance'
 import { buildActorRoute } from './actor-routing'
@@ -74,6 +75,8 @@ export function inspectBlocking(state: SpatialPrevisState, fps: 4 | 24 = 4): Rev
   const camera = new PerspectiveCamera(50, 16 / 9, 0.01, 100)
   const partnerRoute = state.partner && buildActorRoute(state.partner.keyframes)
   const issues: ReviewIssue[] = []
+  const warning = interactionIssue(state)
+  if (warning && state.interaction) issues.push({ time: state.interaction.startSec, label: warning })
   for (const [track, name] of [[route, partnerRoute ? '演员 A' : '人物'], [partnerRoute, '演员 B']] as const) {
     track?.segments.forEach((segment, i) => {
       const pivot = stationaryTurn(track, i)

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { interactionIssue } from '@/lib/spatial-previs-lite/interaction'
 import { comparisonUrl, saveShot, shotStarts, type SpatialShot } from '@/lib/spatial-previs-lite/shot-handoff'
 import { buildSpatialVideoDraft } from '@/lib/spatial-previs-lite/director-instructions'
 import {
@@ -106,7 +107,9 @@ function ReviewCut({ state, asset, videoUrl, onCreateVideoDraft, renderShot, wor
   const shotStart = sourceShot?.startSec
   const shotNote = sourceShot?.note
   const [playhead] = useState(() => Number(playheadSec.toFixed(1)))
-  const initial = !asset && shotStart !== undefined && shotStart < state.durationSec ? shotStart : 0
+  const cue = !asset && state.interaction && !interactionIssue(state) ? state.interaction : undefined
+  const pairStart = cue && Math.min(state.durationSec - 5, Math.max(0, (cue.startSec + cue.endSec - 5) / 2))
+  const initial = !asset && shotStart !== undefined && shotStart < state.durationSec ? shotStart : pairStart ?? 0
   const [start, setStart] = useState(initial)
   const [notes, setNotes] = useState<Record<number, string>>(!asset && shotNote ? { [initial]: shotNote } : {})
   const [clip, setClip] = useState<{ url: string; file: Blob } | null>(null)
@@ -231,9 +234,9 @@ function ReviewCut({ state, asset, videoUrl, onCreateVideoDraft, renderShot, wor
             previous.current = undefined
             if (player.current && !clip) player.current.currentTime = time
           }}>
-            {shotStarts(state.durationSec, playhead, shotStart).map(time => (
+            {shotStarts(state.durationSec, playhead, shotStart, pairStart).map(time => (
               <option key={time} value={time}>
-                {time === playhead && time % 5 !== 0 ? '时间尺 · ' : ''}{time}–{Math.min(time + 5, state.durationSec)} 秒{time + 5 > state.durationSec ? ' · 末尾保持至 5 秒' : ''}
+                {time === pairStart ? '互动 · ' : time === playhead && time % 5 !== 0 ? '时间尺 · ' : ''}{time}–{Math.min(time + 5, state.durationSec)} 秒{time + 5 > state.durationSec ? ' · 末尾保持至 5 秒' : ''}
               </option>
             ))}
           </select>
