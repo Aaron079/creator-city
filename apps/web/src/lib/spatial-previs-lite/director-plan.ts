@@ -94,7 +94,8 @@ export function parseDirectorPlan(text: string, durationSec: number): DirectorPl
       if (distance(position, target) < 0.01) throw new Error('镜头目标与机位过近。')
       const move = CAMERA_MOVE_OPTIONS.find((item) => item.id === frame.moveId)
       if (frame.moveId !== undefined && !move) throw new Error('未知运镜手法。')
-      return { id: frame.id, timeSec, position, target, focalLengthMm, ...(move ? { moveId: move.id } : {}) }
+      if (move && frame.cutToNext === true) throw new Error('同一段不能同时定机切镜和运镜。')
+      return { id: frame.id, timeSec, position, target, focalLengthMm, ...(frame.cutToNext === true ? { cutToNext: true as const } : {}), ...(move ? { moveId: move.id } : {}) }
     }, (frame) => frame.timeSec) }
   }
   if (!plan.actor && !plan.camera) throw new Error('方案没有可应用的人物或摄影机轨道。')
@@ -139,7 +140,7 @@ export function reviewDirectorPlan(plan: DirectorPlan, preview: SpatialPrevisSta
   })
   plan.camera?.keyframes.forEach((frame, i, frames) => {
     const previous = frames[i - 1]
-    if (previous && Math.abs(frame.focalLengthMm - previous.focalLengthMm) > 20 * (frame.timeSec - previous.timeSec)) {
+    if (previous && !previous.cutToNext && Math.abs(frame.focalLengthMm - previous.focalLengthMm) > 20 * (frame.timeSec - previous.timeSec)) {
       advice.add('摄影 · 焦距变化超过 20 毫米/秒，请检查变焦节奏。')
     }
     if (distance(frame.position, frame.target) < 0.5) advice.add('摄影 · 镜头离目标不足半米，请检查遮挡。')
@@ -149,14 +150,17 @@ export function reviewDirectorPlan(plan: DirectorPlan, preview: SpatialPrevisSta
 
 // The text route truncates nodeContext at 2,000 characters. Send only sampled coordinates and shot cues.
 export function directorContext(state: SpatialPrevisState): string {
+  const limit = state.partner ? 8 : 10
   function sample<T>(keys: T[]) {
-    return keys.length <= 10 ? keys : Array.from({ length: 10 }, (_, i) => keys[Math.round(i * (keys.length - 1) / 9)]!)
+    return keys.length <= limit ? keys : Array.from({ length: limit }, (_, i) => keys[Math.round(i * (keys.length - 1) / (limit - 1))]!)
   }
   const xyz = (v: SpatialVec3) => [v.x, v.y, v.z]
+  const actors = (keys: SpatialActorKeyframe[]) => sample(keys).map(key => [key.timeSec, ...xyz(key.position), key.headingDeg, key.actionClipId])
   return JSON.stringify({
     durationSec: state.durationSec,
-    actor: sample(state.actor.keyframes).map((key) => [key.timeSec, ...xyz(key.position), key.headingDeg, key.actionClipId]),
-    camera: sample(state.camera.keyframes).map((key) => [key.timeSec, ...xyz(key.position), ...xyz(key.target), key.focalLengthMm, key.moveId ?? null]),
-    sampled: state.actor.keyframes.length > 10 || state.camera.keyframes.length > 10,
+    actor: actors(state.actor.keyframes),
+    partner: state.partner && actors(state.partner.keyframes),
+    camera: sample(state.camera.keyframes).map((key) => [key.timeSec, ...xyz(key.position), ...xyz(key.target), key.focalLengthMm, key.cutToNext ? 'cut' : key.moveId ?? null]),
+    sampled: state.actor.keyframes.length > limit || (state.partner?.keyframes.length ?? 0) > limit || state.camera.keyframes.length > limit,
   }, (_, value) => typeof value === 'number' ? Number(value.toFixed(2)) : value)
 }

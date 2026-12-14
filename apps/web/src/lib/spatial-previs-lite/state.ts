@@ -18,6 +18,7 @@ export type SpatialCameraKeyframe = {
   position: SpatialVec3
   target: SpatialVec3
   focalLengthMm: number
+  cutToNext?: true
   moveId?: CameraMoveId
   moveBase?: { id: string; position: SpatialVec3; target: SpatialVec3; focalLengthMm: number }
 }
@@ -28,6 +29,7 @@ export type SpatialPrevisState = {
   durationSec: number
   room?: RoomDimensions
   actor: { id: string; name: string; keyframes: SpatialActorKeyframe[] }
+  partner?: SpatialPrevisState['actor']
   camera: { id: string; followActor: boolean; keyframes: SpatialCameraKeyframe[] }
 }
 
@@ -108,7 +110,7 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
       ? isActorSeatPosition(position) ? position : ACTOR_SOFA_SEAT_POSITION
       : hasActorFurnitureCollision(position) ? resolveActorPosition(position) : position
     const base = asRecord(record.moveBase)
-    const move = isCamera && CAMERA_MOVE_OPTIONS.find((option) => option.id === record.moveId)
+    const move = isCamera && record.cutToNext !== true && CAMERA_MOVE_OPTIONS.find((option) => option.id === record.moveId)
     const keyframe = (isCamera
       ? {
           id,
@@ -116,6 +118,7 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
           position,
           target: readVector(record.target, vector(0, 1, 0)),
           focalLengthMm: Math.max(18, Math.min(100, finite(record.focalLengthMm, 35))),
+          ...(record.cutToNext === true ? { cutToNext: true } : {}),
           ...(move ? { moveId: move.id } : {}),
           ...(move && typeof base.id === 'string' ? { moveBase: {
             id: base.id,
@@ -143,6 +146,13 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
   const record = asRecord(value)
   const durationSec = Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, finite(record.durationSec, fallback.durationSec)))
   const actorRecord = asRecord(record.actor)
+  const actorId = typeof actorRecord.id === 'string' ? actorRecord.id : fallback.actor.id
+  const partner = asRecord(record.partner)
+  const partnerFrames = Array.isArray(partner.keyframes) ? partner.keyframes.filter((point) => {
+    const { x, y, z } = asRecord(asRecord(point).position)
+    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+  }) : []
+  const keyframes = normalizeKeyframes<SpatialActorKeyframe>(partnerFrames, durationSec, [], false)
   const cameraRecord = asRecord(record.camera)
   const fallbackScale = durationSec / fallback.durationSec
   const actorFallback = fallback.actor.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * fallbackScale }))
@@ -153,10 +163,12 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
     durationSec,
     ...(record.room ? { room: normalizeRoomDimensions(asRecord(record.room)) } : {}),
     actor: {
-      id: typeof actorRecord.id === 'string' ? actorRecord.id : fallback.actor.id,
+      id: actorId,
       name: typeof actorRecord.name === 'string' ? actorRecord.name : fallback.actor.name,
       keyframes: normalizeKeyframes(actorRecord.keyframes, durationSec, actorFallback, false),
     },
+    ...(typeof partner.id === 'string' && partner.id.trim() && partner.id !== actorId && keyframes.length
+      ? { partner: { id: partner.id, name: typeof partner.name === 'string' ? partner.name : '演员 B', keyframes } } : {}),
     camera: {
       id: typeof cameraRecord.id === 'string' ? cameraRecord.id : fallback.camera.id,
       followActor: record.version === 2 && cameraRecord.followActor === true,
@@ -175,6 +187,10 @@ export function resizeSpatialPrevisDuration(state: SpatialPrevisState, durationS
       ...state.actor,
       keyframes: state.actor.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * scale })),
     },
+    ...(state.partner ? { partner: {
+      ...state.partner,
+      keyframes: state.partner.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * scale })),
+    } } : {}),
     camera: {
       ...state.camera,
       keyframes: state.camera.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * scale })),
@@ -204,7 +220,12 @@ export function sampleTrack<T extends SpatialActorKeyframe | SpatialCameraKeyfra
   const rawT = span <= 0 ? 0 : (timeSec - left.timeSec) / span
   const t = rawT * rawT * (3 - 2 * rawT)
   const sample = { ...left, timeSec, position: lerpVector(left.position, right.position, t) }
+  if ('manualHeading' in left && left.manualHeading && 'manualHeading' in right && right.manualHeading) {
+    const delta = (right.headingDeg - left.headingDeg) * Math.PI / 180
+    return { ...sample, headingDeg: left.headingDeg + t * Math.atan2(Math.sin(delta), Math.cos(delta)) * 180 / Math.PI }
+  }
   if ('target' in left && 'target' in right) {
+    if (left.cutToNext) return { ...left, timeSec }
     const target = lerpVector(left.target, right.target, t)
     if (left.moveId === 'orbit') {
       // Interpolate polar coordinates along the shortest arc so an orbit never cuts through its subject.

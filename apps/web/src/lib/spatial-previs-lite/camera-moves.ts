@@ -97,6 +97,7 @@ export function applyCameraMove(state: SpatialPrevisState, keyframeId: string, m
     delete source.moveId
     delete source.moveBase
   } else {
+    delete source.cutToNext
     source.moveId = moveId
     source.moveBase = { id, position, target, focalLengthMm }
   }
@@ -108,7 +109,7 @@ export function applyCameraMove(state: SpatialPrevisState, keyframeId: string, m
 export function sampleFollowCameraFrame(state: SpatialPrevisState, timeSec: number, actorPosition: SpatialVec3, route?: ActorRoute): SpatialCameraKeyframe {
   const frames = state.camera.keyframes
   const camera = sampleTrack(frames, timeSec)
-  if (!state.camera.followActor) return camera
+  if (!state.camera.followActor || camera.cutToNext) return camera
   const index = frames.findIndex((frame) => frame.timeSec > timeSec)
   if (index < 1 || frames[index - 1]!.moveId !== 'follow') return camera
   // Interpolate the operator's framing relative to the routed actor, not an unrelated actor interval.
@@ -121,11 +122,21 @@ export function sampleFollowCameraFrame(state: SpatialPrevisState, timeSec: numb
 }
 
 export function sampleCameraPath(state: SpatialPrevisState, route: ActorRoute): SpatialVec3[] {
+  return cameraPathSegments(state, route).flat()
+}
+
+export function cameraPathSegments(state: SpatialPrevisState, route: ActorRoute): SpatialVec3[][] {
   const frames = state.camera.keyframes
-  const points = [frames[0]!.position]
+  let points = [frames[0]!.position]
+  const paths = [points]
   for (let i = 1; i < frames.length; i++) {
     const start = frames[i - 1]!
     const end = frames[i]!
+    if (start.cutToNext) {
+      points = [end.position]
+      paths.push(points)
+      continue
+    }
     const steps = start.moveId === 'orbit' || start.moveId === 'follow' ? 24 : 1
     for (let j = 1; j < steps; j++) {
       const t = start.timeSec + ((end.timeSec - start.timeSec) * j) / steps
@@ -133,5 +144,5 @@ export function sampleCameraPath(state: SpatialPrevisState, route: ActorRoute): 
     }
     points.push(end.position)
   }
-  return points
+  return paths
 }

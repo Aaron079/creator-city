@@ -7,6 +7,8 @@ export const ACTOR_ACTIONS = [
   { id: 'walk-cycle', label: '行走' },
   { id: 'sit-down', label: '坐姿' },
   { id: 'kneel', label: '单膝跪姿' },
+  { id: 'gesture', label: '抬手示意' },
+  { id: 'nod', label: '点头回应' },
   { id: 'takeoff', label: '起跳' },
   { id: 'combat', label: '格斗预备' },
   { id: 'dance', label: '舞蹈律动' },
@@ -39,7 +41,11 @@ function actorAction(value: string | null): ActorActionId {
   return ACTOR_ACTIONS.some((item) => item.id === value) ? value as ActorActionId : 'idle'
 }
 
+export const cueLength = (action: string | null) => action === 'nod' ? 1 : action === 'gesture' ? 1.7 : 0
+
 function actionProgress(action: ActorActionId, elapsed: number, duration: number): number {
+  const cue = cueLength(action)
+  if (cue) return Math.max(0, Math.min(1, elapsed / cue))
   return STATIC_POSES.has(action) ? 1 : action === 'takeoff'
     ? Math.max(0, Math.min(1, elapsed / POSE_TRANSITION_SEC))
     : duration > 0 ? Math.max(0, Math.min(1, elapsed / duration)) : action === 'idle' ? 1 : 0
@@ -62,9 +68,11 @@ export function sampleActorAction(keyframes: SpatialActorKeyframe[], timeSec: nu
   const frame = frames[index]!
   const next = frames[index + 1]
   const duration = next ? next.timeSec - frame.timeSec : 0
-  const action = actorAction(frame.actionClipId)
+  const requested = actorAction(frame.actionClipId)
   const elapsed = Math.max(0, timeSec - frame.timeSec)
-  const nextAction = next ? actorAction(next.actionClipId) : null
+  const action = cueLength(requested) && elapsed >= cueLength(requested) ? 'idle' : requested
+  const upcoming = next ? actorAction(next.actionClipId) : null
+  const nextAction = upcoming && cueLength(upcoming) ? 'idle' : upcoming
   const transitionDuration = Math.min(POSE_TRANSITION_SEC, duration)
   const transitionStart = next ? next.timeSec - transitionDuration : Number.POSITIVE_INFINITY
   const progress = actionProgress(action, elapsed, duration)
@@ -174,6 +182,18 @@ export function sampleActorPose(action: ActorActionId, progress: number, phase: 
       add('lowerleg01.L', 0.85 * crouch + 2 * flight); add('lowerleg01.R', 0.85 * crouch + 2 * flight)
       for (const side of ['L', 'R'] as const) arm(side, -0.09 - 0.34 * crouch + 1.24 * flight, -0.65 + 0.26 * flight, 0.25 * flight)
       add('spine03', -0.08 * crouch + 0.04 * flight)
+      break
+    }
+    case 'nod':
+    case 'gesture': {
+      const amount = Math.sin(Math.PI * progress) ** 2
+      const nod = action === 'nod' ? amount : 0
+      const gesture = action === 'gesture' ? amount : 0
+      arm('L', -0.09, -0.65)
+      arm('R', -0.09 + 0.36 * gesture, -0.65 + 1.32 * gesture, 0.13 * gesture, -0.2 * gesture)
+      add('spine03', 0.035 * nod, -0.06 * gesture)
+      add('neck03', 0.095 * nod)
+      add('head', 0.19 * nod)
       break
     }
     case 'combat':

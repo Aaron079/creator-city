@@ -166,3 +166,32 @@ test('room dimensions survive edits without moving furniture, actor or camera an
   const invalid = normalizeSpatialPrevis({ ...state, room: { width: -2, depth: Infinity, height: 18 } }, 'test')
   assert.deepEqual(invalid.room, { width: 9, depth: 7, height: 5 })
 })
+
+test('only a valid independent partner survives normalization and retiming', () => {
+  const state = createDefaultSpatialPrevis('two')
+  const partner = {
+    id: 'actor-2', name: '客人',
+    keyframes: state.actor.keyframes.map((point, i) => ({
+      ...point, id: `b-${i}`, position: { x: 0, y: 0, z: -1 }, manualHeading: true, actionClipId: 'idle',
+    })),
+  }
+  const normalized = normalizeSpatialPrevis({ ...state, partner }, 'two')
+  assert.deepEqual(normalized.partner, partner)
+  assert.notEqual(normalized.partner?.keyframes[0]?.position, partner.keyframes[0]!.position)
+  const resized = resizeSpatialPrevisDuration(normalized, 30)
+  assert.deepEqual(resized.partner?.keyframes.map(point => point.timeSec), [0, 15, 30])
+  assert.deepEqual(resizeSpatialPrevisDuration(resized, 12), normalized)
+  for (const invalid of [null, {}, state.actor, { ...partner, keyframes: [] }, { ...partner, keyframes: [{ timeSec: 1 }] }]) {
+    assert.deepEqual(normalizeSpatialPrevis({ ...state, partner: invalid }, 'two'), state)
+  }
+})
+
+test('stationary performers turn between manual marks along the short arc', () => {
+  const position = { x: 0, y: 0, z: 1.5 }
+  const points = [170, -170].map((headingDeg, i) => ({
+    id: String(i), timeSec: i * 2, manualHeading: true, headingDeg, actionClipId: 'idle', position,
+  }))
+  assert.equal(Math.abs(sampleTrack(points, 1).headingDeg), 180)
+  points[1]!.position = { ...position, x: 1 }
+  assert.equal(Math.abs(sampleTrack(points, 1).headingDeg), 180)
+})

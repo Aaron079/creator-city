@@ -448,3 +448,28 @@ test('seated fingers settle near the knees instead of hovering above them', () =
     assert.ok(Math.abs(hand.x - knee.x) < 0.045)
   }
 })
+
+test('rest marks preserve travel direction, then turn smoothly before a change of course', () => {
+  const [a, b, c] = createDefaultSpatialPrevis('pause').actor.keyframes
+  for (const x of [2, -2]) {
+    const stop = { ...b!, timeSec: 4, position: { x: 0, y: 0, z: 1 }, actionClipId: 'idle' }
+    const route = buildActorRoute([a!, stop, { ...stop, id: 'resume', timeSec: 6 }, { ...c!, position: { x, y: 0, z: 1 } }])
+    const points = (time: number) => {
+      const { frame, pose } = sampleActorPerformance(route, time)
+      const { x, y, z } = frame.position
+      return ['foot.L', 'foot.R', 'wrist.L'].map(name => worldBonePosition(name, pose)
+        .applyAxisAngle(new Vector3(0, 1, 0), frame.headingDeg * Math.PI / 180).add(new Vector3(x, y, z)))
+    }
+    let previous = points(4 - 1 / 24)
+    for (let i = 96; i <= 145; i++) {
+      const current = points(i / 24)
+      current.forEach((point, index) => {
+        const delta = point.distanceTo(previous[index]!)
+        assert.ok(delta < 0.06, 'joint snapped ' + delta + ' m at ' + i / 24)
+      })
+      previous = current
+    }
+    assert.equal(sampleActorPerformance(route, 4.5).frame.headingDeg, 90)
+    assert.equal(sampleActorPerformance(route, 6).frame.headingDeg, x > 0 ? 90 : -90)
+  }
+})

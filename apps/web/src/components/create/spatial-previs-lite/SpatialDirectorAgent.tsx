@@ -156,6 +156,7 @@ export default function SpatialDirectorAgent({ state, onApply, previewActive, on
     <details onToggle={(event) => { if (event.target === event.currentTarget && !event.currentTarget.open) onPreview?.(null) }} className="rounded-lg border border-cyan-100/15 bg-cyan-100/[0.035] text-white/80">
       <summary className="cursor-pointer list-none px-3 py-2.5 text-[11px] font-semibold text-cyan-50/90">✦ Creator City 导演 Agent <span className="ml-1 font-normal text-white/60">视频参考 · 动作与运镜</span></summary>
       <div className="space-y-2.5 border-t border-white/[0.07] px-3 py-3">
+        {state.partner && <p className="text-[11px] text-white/65">编排演员 A 与机位。演员 B 保留手动调度。</p>}
         <SpatialReferenceVideo state={state} busy={analyzing || busy} onBusy={setAnalyzing} onPlan={next => offer(next)} />
         <div className="grid grid-cols-2 gap-1.5 text-[11px]">
           <select aria-label="编排范围" value={scope} onChange={(event) => setScope(event.target.value as DirectorScope)} disabled={busy} className="min-w-0 rounded border border-white/15 bg-slate-900 px-2 py-1.5">

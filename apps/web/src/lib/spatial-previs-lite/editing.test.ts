@@ -176,3 +176,22 @@ test('floor support and camera optics stay valid for manual inspector changes', 
   assert.ok(camera.camera.keyframes[0]!.position.y > 0)
   assert.equal(camera.camera.keyframes[0]!.focalLengthMm, 18)
 })
+
+test('B can share point IDs with A, add, retime, drag and remove without touching A or camera', () => {
+  const base = createDefaultSpatialPrevis('duet')
+  const state = { ...base, partner: { ...structuredClone(base.actor), id: 'second' } }
+  const added = insertActorKeyframe(state, 'new', 3, 'partner')
+  assert.equal(added.actor, state.actor)
+  assert.equal(added.partner?.keyframes.length, 4)
+  const moved = moveActorKeyframeOnFloor(added, 'actor-1-mid', 0, 1.25, 'partner')
+  const edited = patchActorKeyframe(moved, 'actor-1-mid', { timeSec: 7, actionClipId: 'kneel' }, 'partner')
+  const result = removeActorKeyframe(edited, 'new', 'partner')
+  assert.equal(result.camera, state.camera)
+  assert.equal(result.actor, state.actor)
+  assert.equal(result.partner?.keyframes.length, 3)
+  assert.equal(result.partner?.keyframes[1]?.timeSec, 7)
+  assert.equal(result.partner?.keyframes[1]?.position.z, 1.25)
+  assert.equal(result.partner?.keyframes[1]?.actionClipId, 'kneel')
+  assert.equal(patchActorKeyframe(result, 'actor-1-mid', { headingDeg: 39 }).partner, result.partner)
+  assert.throws(() => removeActorKeyframe(base, 'actor-0', 'partner'))
+})

@@ -22,6 +22,22 @@ export function sampleActorPerformance(route: ActorRoute, time: number) {
   if (segment && next) {
     const { movementStartTime: start, movementEndTime: end } = segment
     const to = next.actionClipId
+    if (!moving && !frame.manualHeading && (!from || from === 'idle') && (!to || to === 'idle')) {
+      // A pause has no tangent. Carry the arrival heading and ease into the next departure.
+      const before = sampleActorRoute(route, segment.startTime - 0.26)
+      const after = sampleActorRoute(route, segment.endTime + 0.26)
+      const position = frame.position
+      const previous = route.frames[index - 1]
+      const arrival = previous?.manualHeading ? previous.headingDeg
+        : before.x === position.x && before.z === position.z ? frame.headingDeg
+        : Math.atan2(position.x - before.x, position.z - before.z) * 180 / Math.PI
+      const departure = next.manualHeading || (after.x === position.x && after.z === position.z) ? next.headingDeg
+        : Math.atan2(after.x - position.x, after.z - position.z) * 180 / Math.PI
+      const standing = before.x === after.x && before.z === after.z && before.x === position.x && before.z === position.z
+      const span = segment.endTime - segment.startTime
+      const t = clamp(1 - (segment.endTime - time) / (standing ? span : Math.min(1.1, span)))
+      frame.headingDeg = turn(arrival, departure, t * t * (3 - 2 * t))
+    }
     if (!moving && held(from) && from === to) return hold(from, 1)
     if (held(from) && time < start) {
       return hold(from, clamp((start - time) / Math.min(POSE_TRANSITION_SEC, start - segment.startTime)))

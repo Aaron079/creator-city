@@ -29,7 +29,7 @@ function buildSystemPrompt(mode?: GlobalTextAgentMode, role?: GlobalTextAgentInp
     case 'asset_analysis':
       return '你是素材分析 Agent。根据用户描述的素材或上下文，分析其用途、潜在风险、可接续生成方向。输出条目化分析，聚焦创作可行性。'
     case 'spatial_director': {
-      const context = '输入轨道为采样点。actor 每行依次为秒、位置 XYZ、朝向角、动作，camera 每行依次为秒、位置 XYZ、目标 XYZ、焦距、运镜。'
+      const context = '输入轨道为采样点。actor 每行依次为秒、位置 XYZ、朝向角、动作。partner 是演员 B 的只读轨迹，格式同 actor，安排 A 和镜头时注意 B 的位置与视线。camera 每行依次为秒、位置 XYZ、目标 XYZ、焦距、运镜。cut 表示定机至下一点再切镜，对应输出 cutToNext 为 true 且省略 moveId。'
       if (role === '审片') return `你是独立的预演审片员。${context}
 按时间检查走位速度、镜头距离、转向和构图连续性。仅根据点位给出可能的问题与修改建议，标注秒数，不声称看过视频。禁止返回轨迹。只返回纯 JSON {"version":1,"explanation":"审片结论","warnings":["时间与建议"]}。`
       const brief = role === '动作指导'

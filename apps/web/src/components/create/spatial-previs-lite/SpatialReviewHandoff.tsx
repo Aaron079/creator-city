@@ -87,7 +87,7 @@ function ReviewDialog({ state, videoUrl, onSeek, onCreateVideoDraft, close, ...s
       ))}
       {!projectMode && (
         <div className="space-y-2">
-          <p className="text-xs text-zinc-300">预演构图 · 每 0.25 秒检查人物中心与机位距离，点击问题返回导演台调整。</p>
+          <p className="text-xs text-zinc-300">预演构图 · 每 0.25 秒检查人物中心、机位距离{state.partner ? '、两人间距与前后遮挡' : ''}，点击问题返回导演台调整。</p>
           {issues.length === 0 && <p className="text-xs text-teal-200">采样点未见人物中心出画或机位过近。</p>}
           {issues.map(issue => <button key={issue.time} type="button" className={button} onClick={() => { onSeek(issue.time); close() }}>{issue.time}s · {issue.label} ↗</button>)}
         </div>

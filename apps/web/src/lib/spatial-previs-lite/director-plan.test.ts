@@ -103,3 +103,18 @@ test('an actor-only or camera-only revision can never auto-select the previous o
   assert.equal(applyDirectorPlan(state, actorOnly).camera, state.camera)
   assert.equal(applyDirectorPlan(state, cameraOnly).actor, state.actor)
 })
+
+test('director context includes the second track and requested cuts without exposing either name', () => {
+  const s = createDefaultSpatialPrevis('never-send-this')
+  s.camera.keyframes[0]!.cutToNext = true
+  const pair = { ...s, partner: { ...s.actor, id: 'second', name: 'private-name' } }
+  const packed = directorContext(pair)
+  assert.ok(!packed.includes('private-name') && !packed.includes(s.projectId) && packed.length < 2000)
+  const context = JSON.parse(packed)
+  assert.equal(context.partner.length, 3)
+  assert.equal(context.camera[0].at(-1), 'cut')
+  const proposal = parseDirectorPlan(JSON.stringify({ version: 1, warnings: [], explanation: '保持机位', camera: s.camera }), 12)
+  const edited = applyDirectorPlan(pair, proposal)
+  assert.equal(edited.partner, pair.partner)
+  assert.equal(edited.camera.keyframes[0]?.cutToNext, true)
+})

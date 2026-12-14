@@ -1,6 +1,14 @@
 import { sampleTrack, type SpatialActorKeyframe, type SpatialCameraKeyframe, type SpatialPrevisState } from './state'
 import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition, resolveActorPosition } from './room-layout'
 
+export type ActorTrack = 'actor' | 'partner'
+
+function getActor(state: SpatialPrevisState, track: ActorTrack) {
+  const actor = state[track]
+  if (!actor) throw new Error('No actor on the selected track.')
+  return actor
+}
+
 type ActorKeyframePatch = Partial<Omit<SpatialActorKeyframe, 'id'>>
 type CameraKeyframePatch = Partial<Omit<SpatialCameraKeyframe, 'id'>>
 
@@ -39,8 +47,10 @@ export function patchActorKeyframe(
   state: SpatialPrevisState,
   id: string,
   patch: ActorKeyframePatch,
+  track: ActorTrack = 'actor',
 ): SpatialPrevisState {
-  const frames = state.actor.keyframes
+  const actor = getActor(state, track)
+  const frames = actor.keyframes
   assertUniqueIds(frames)
   const index = findFrameIndex(frames, id)
   const current = frames[index]!
@@ -59,8 +69,8 @@ export function patchActorKeyframe(
   }
   return {
     ...state,
-    actor: {
-      ...state.actor,
+    [track]: {
+      ...actor,
       keyframes: frames.map((frame, frameIndex) => frameIndex === index ? updated : frame)
         .sort((left, right) => left.timeSec - right.timeSec),
     },
@@ -94,10 +104,10 @@ export function patchCameraKeyframe(
   }
 }
 
-export function moveActorKeyframeOnFloor(state: SpatialPrevisState, id: string, x: number, z: number): SpatialPrevisState {
-  const frame = state.actor.keyframes.find((point) => point.id === id)
+export function moveActorKeyframeOnFloor(state: SpatialPrevisState, id: string, x: number, z: number, track: ActorTrack = 'actor'): SpatialPrevisState {
+  const frame = getActor(state, track).keyframes.find((point) => point.id === id)
   if (!frame) throw new Error(`Keyframe not found: ${id}`)
-  return patchActorKeyframe(state, id, { position: { ...frame.position, x, z } })
+  return patchActorKeyframe(state, id, { position: { ...frame.position, x, z } }, track)
 }
 
 export function moveCameraKeyframeOnFloor(state: SpatialPrevisState, id: string, x: number, z: number): SpatialPrevisState {
@@ -106,8 +116,9 @@ export function moveCameraKeyframeOnFloor(state: SpatialPrevisState, id: string,
   return patchCameraKeyframe(state, id, { position: { ...frame.position, x, z } })
 }
 
-export function insertActorKeyframe(state: SpatialPrevisState, id: string, timeSec: number): SpatialPrevisState {
-  const frames = state.actor.keyframes
+export function insertActorKeyframe(state: SpatialPrevisState, id: string, timeSec: number, track: ActorTrack = 'actor'): SpatialPrevisState {
+  const actor = getActor(state, track)
+  const frames = actor.keyframes
   assertUniqueIds(frames, id)
   const time = clampTime(state, timeSec)
   const sampled = sampleTrack(frames, time)
@@ -115,7 +126,7 @@ export function insertActorKeyframe(state: SpatialPrevisState, id: string, timeS
   const inserted = { ...sampled, position, id, timeSec: time }
   return {
     ...state,
-    actor: { ...state.actor, keyframes: [...frames, inserted].sort((left, right) => left.timeSec - right.timeSec) },
+    [track]: { ...actor, keyframes: [...frames, inserted].sort((left, right) => left.timeSec - right.timeSec) },
   }
 }
 
@@ -131,14 +142,15 @@ export function insertCameraKeyframe(state: SpatialPrevisState, id: string, time
   }
 }
 
-export function removeActorKeyframe(state: SpatialPrevisState, id: string): SpatialPrevisState {
-  const frames = state.actor.keyframes
+export function removeActorKeyframe(state: SpatialPrevisState, id: string, track: ActorTrack = 'actor'): SpatialPrevisState {
+  const actor = getActor(state, track)
+  const frames = actor.keyframes
   assertUniqueIds(frames)
   findFrameIndex(frames, id)
   if (frames.length <= 1) throw new Error('A spatial track must have at least one keyframe.')
   return {
     ...state,
-    actor: { ...state.actor, keyframes: frames.filter((frame) => frame.id !== id) },
+    [track]: { ...actor, keyframes: frames.filter((frame) => frame.id !== id) },
   }
 }
 

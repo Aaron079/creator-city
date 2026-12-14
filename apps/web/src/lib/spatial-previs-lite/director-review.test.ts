@@ -43,3 +43,60 @@ test('only video assets in the active project can become review or licensing lin
   assert.deepEqual(videos, [asset])
   assert.deepEqual(reviewLinks(asset), { delivery: '/projects/p%201/delivery?assetId=a%26b', licensing: '/assets/a%26b' })
 })
+
+function twoActors(x: number, z = 0) {
+  const state = createDefaultSpatialPrevis('project')
+  const mark = { ...state.actor.keyframes[1]!, timeSec: 0, actionClipId: 'idle' }
+  state.actor.keyframes = [mark]
+  state.camera.keyframes = [{
+    ...state.camera.keyframes[0]!, position: { x: 0, y: 1, z: 2 }, target: { x: 0, y: 1, z: 0 },
+  }]
+  return { ...state, partner: { id: 'b', name: '乙', keyframes: [{ ...mark, position: { x, y: 0, z } }] } }
+}
+
+test('both actors use the same camera and only the affected actor gets the framing warning', () => {
+  assert.deepEqual(inspectBlocking(twoActors(0.8)), [])
+  const out = inspectBlocking(twoActors(3))
+  assert.equal(out.length, 1)
+  assert.match(out[0]!.label, /演员 B.*出画/)
+  assert.doesNotMatch(out[0]!.label, /演员 A/)
+  const near = inspectBlocking(twoActors(0, 1.8))
+  assert.equal(near.length, 1)
+  assert.match(near[0]!.label, /演员 B.*机位过近/)
+})
+
+test('a crossing warns once per approach without moving either track', () => {
+  const state = twoActors(-1)
+  const first = state.partner.keyframes[0]!
+  state.partner.keyframes.push(
+    { ...first, id: 'b1', timeSec: 6, position: { ...first.position, x: 1 } },
+    { ...first, id: 'b2', timeSec: 12 },
+  )
+  const before = JSON.stringify(state)
+  for (const fps of [4, 24] as const) {
+    const issues = inspectBlocking(state, fps)
+    assert.equal(issues.length, 2)
+    assert.ok(issues.every(issue => issue.label.includes('间距过近')))
+    assert.ok(issues[0]!.time > 1 && issues[0]!.time < 3)
+    assert.ok(issues[1]!.time > 7 && issues[1]!.time < 9)
+  }
+  assert.equal(JSON.stringify(state), before)
+})
+
+test('simultaneous warnings share one time marker and sustained ones do not repeat', () => {
+  const state = twoActors(0)
+  state.camera.keyframes[0]!.target.z = 4
+  const issues = inspectBlocking(state, 24)
+  assert.equal(issues.length, 1)
+  assert.equal(issues[0]!.time, 0)
+  assert.match(issues[0]!.label, /演员 A.*出画.*演员 B.*出画.*间距过近/)
+})
+
+test('warns about a hidden performer without confusing occlusion with physical contact', () => {
+  const hidden = inspectBlocking(twoActors(0, -1.5), 24)
+  assert.deepEqual(hidden.map(i => i.time), [0])
+  assert.match(hidden[0]!.label, /演员 A.*遮挡.*演员 B/)
+  assert.doesNotMatch(hidden[0]!.label, /间距过近/)
+  assert.match(inspectBlocking(twoActors(0, .8))[0]!.label, /演员 B.*遮挡.*演员 A/)
+  assert.deepEqual(inspectBlocking(twoActors(.9, -1.5)), [])
+})
