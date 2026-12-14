@@ -1,4 +1,5 @@
-import type { SpatialActorKeyframe, SpatialCameraKeyframe, SpatialPrevisState, SpatialVec3 } from './state'
+import { castTracks, type SpatialActorKeyframe, type SpatialCameraKeyframe, type SpatialPrevisState, type SpatialVec3 } from './state'
+import { gazeTarget } from './cast-handoff'
 import { ACTOR_ACTIONS } from './actor-motion'
 import { CAMERA_MOVE_OPTIONS } from './camera-moves'
 import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition, resolveActorPosition } from './room-layout'
@@ -150,18 +151,31 @@ export function reviewDirectorPlan(plan: DirectorPlan, preview: SpatialPrevisSta
 
 // The text route truncates nodeContext at 2,000 characters. Send only sampled coordinates and shot cues.
 export function directorContext(state: SpatialPrevisState): string {
-  const limit = state.partner ? 8 : 10
-  function sample<T>(keys: T[]) {
-    return keys.length <= limit ? keys : Array.from({ length: limit }, (_, i) => keys[Math.round(i * (keys.length - 1) / (limit - 1))]!)
-  }
+  const tracks = castTracks(state)
   const xyz = (v: SpatialVec3) => [v.x, v.y, v.z]
-  const actors = (keys: SpatialActorKeyframe[]) => sample(keys).map(key => [key.timeSec, ...xyz(key.position), key.headingDeg, key.actionClipId])
-  return JSON.stringify({
-    durationSec: state.durationSec,
-    interaction: state.interaction,
-    actor: actors(state.actor.keyframes),
-    partner: state.partner && actors(state.partner.keyframes),
-    camera: sample(state.camera.keyframes).map((key) => [key.timeSec, ...xyz(key.position), ...xyz(key.target), key.focalLengthMm, key.cutToNext ? 'cut' : key.moveId ?? null]),
-    sampled: state.actor.keyframes.length > limit || (state.partner?.keyframes.length ?? 0) > limit || state.camera.keyframes.length > limit,
-  }, (_, value) => typeof value === 'number' ? Number(value.toFixed(2)) : value)
+  for (let limit = tracks.length > 1 ? 8 : 10; limit >= 2; limit--) {
+    let sampled = false
+    const sample = <T>(keys: T[]) => {
+      if (keys.length <= limit) return keys
+      sampled = true
+      return Array.from({ length: limit }, (_, i) => keys[Math.round(i * (keys.length - 1) / (limit - 1))]!)
+    }
+    const context = JSON.stringify({
+      durationSec: state.durationSec,
+      interaction: state.interaction,
+      ...Object.fromEntries(tracks.map(track => [track, sample(state[track]!.keyframes).map(key => {
+        const action = ACTOR_ACTIONS.find(item => item.id === key.actionClipId)?.id ?? null
+        const gaze = gazeTarget(key, track)
+        return [key.timeSec, ...xyz(key.position), key.headingDeg, action, ...gaze ? [gaze] : []]
+      })])),
+      camera: sample(state.camera.keyframes).map(key => [
+        key.timeSec, ...xyz(key.position), ...xyz(key.target), key.focalLengthMm,
+        key.cutToNext ? 'cut' : key.moveId ?? null, ...key.focus ? [key.focus] : [],
+      ]),
+      lines: state.lines && sample(state.lines).map(({ timeSec, speaker }) => [timeSec, speaker]),
+      sampled,
+    }, (_, value) => typeof value === 'number' ? Number(value.toFixed(2)) : value)
+    if (context.length <= 2000) return context
+  }
+  return JSON.stringify({ durationSec: state.durationSec, sampled: true })
 }

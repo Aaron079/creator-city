@@ -1,4 +1,4 @@
-import type { SpatialActorKeyframe, SpatialPrevisState, SpatialVec3 } from './state'
+import { castTracks, type ActorTrack, type SpatialActorKeyframe, type SpatialPrevisState, type SpatialVec3 } from './state'
 import { isActorPositionClear, isActorSeatPosition, resolveActorPosition } from './room-layout'
 import { POSE_TRANSITION_SEC } from './actor-motion'
 
@@ -199,14 +199,33 @@ export function sampleActorRouteDistance(route: ActorRoute, timeSec: number): nu
 }
 
 // Keep the performers' floor space separate between marks as well as at their endpoints.
-export function firstOverlap(state: SpatialPrevisState): number | undefined {
-  if (!state.partner) return
-  const a = buildActorRoute(state.actor.keyframes)
-  const b = buildActorRoute(state.partner.keyframes)
-  for (let i = 0; i <= Math.ceil(state.durationSec * 24); i++) {
-    const time = Math.min(state.durationSec, i / 24)
-    const p = sampleActorRoute(a, time)
-    const q = sampleActorRoute(b, time)
-    if (Math.hypot(p.x - q.x, p.z - q.z) < 0.5) return time
+export function firstCastConflict(state: SpatialPrevisState): { time: number; tracks: [ActorTrack, ActorTrack] } | undefined {
+  const tracks = castTracks(state)
+  if (tracks.length < 2) return
+  const routes = tracks.map(track => buildActorRoute(state[track]!.keyframes))
+  const times = new Set([state.durationSec])
+  for (let i = 0; i < state.durationSec * 24; i++) times.add(i / 24)
+  // Very close marks can sweep through another actor between video frames.
+  // The eased curve peaks at 1.5× average speed. Limit each step to 0.25 m.
+  for (const route of routes) {
+    for (const segment of route.segments) {
+      const span = segment.movementEndTime - segment.movementStartTime
+      const steps = Math.min(128, Math.ceil(segment.totalLength * 1.5 / 0.25))
+      if (!steps || steps <= span * 24) continue
+      for (let i = 0; i <= steps; i++) times.add(segment.movementStartTime + span * i / steps)
+    }
   }
+  for (const time of [...times].sort((a, b) => a - b)) {
+    const positions = routes.map(route => sampleActorRoute(route, time))
+    for (let a = 0; a < tracks.length; a++) {
+      for (let b = a + 1; b < tracks.length; b++) {
+        const p = positions[a]!, q = positions[b]!
+        if (Math.hypot(p.x - q.x, p.z - q.z) < 0.5) return { time, tracks: [tracks[a]!, tracks[b]!] }
+      }
+    }
+  }
+}
+
+export function firstOverlap(state: SpatialPrevisState): number | undefined {
+  return firstCastConflict(state)?.time
 }

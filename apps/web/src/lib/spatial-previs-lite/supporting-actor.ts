@@ -3,7 +3,7 @@ import { buildActorRoute, sampleActorRoute } from './actor-routing'
 import { cameraVerticalFovDegrees } from './camera-framing'
 import { sampleCameraPath, sampleFollowCameraFrame } from './camera-moves'
 import { isActorPositionClear } from './room-layout'
-import type { SpatialPrevisState, SpatialVec3 } from './state'
+import { actorLabel, actorTracks, castTracks, pruneCastReferences, type ActorTrack, type SpatialPrevisState, type SpatialVec3 } from './state'
 
 // Check whole ground segments, including routes that turn around furniture between marks.
 function nearPath(point: SpatialVec3, path: SpatialVec3[], radius: number) {
@@ -16,11 +16,25 @@ function nearPath(point: SpatialVec3, path: SpatialVec3[], radius: number) {
   })
 }
 
+type SupportingTrack = Exclude<ActorTrack, 'actor'>
+
 export function withPartner(state: SpatialPrevisState): SpatialPrevisState {
-  if (state.partner) return state
-  const route = buildActorRoute(state.actor.keyframes)
-  const start = sampleActorRoute(route, 0)
-  const path = [start, ...route.segments.flatMap(segment => segment.points)]
+  return addPerformer(state, 'partner')
+}
+
+export function removePerformer(state: SpatialPrevisState, track: SupportingTrack): SpatialPrevisState {
+  if (!state[track]) return state
+  const next = { ...state }
+  delete next[track]
+  return pruneCastReferences(next)
+}
+
+export function addPerformer(state: SpatialPrevisState, track: SupportingTrack): SpatialPrevisState {
+  if (state[track]) return state
+  const cast = castTracks(state)
+  const routes = cast.map(key => buildActorRoute(state[key]!.keyframes))
+  const route = routes[0]!
+  const paths = routes.map(path => [sampleActorRoute(path, 0), ...path.segments.flatMap(segment => segment.points)])
   const cameras = sampleCameraPath(state, route)
   const views = Array.from({ length: 13 }, (_, i) => {
     const time = state.durationSec * i / 12
@@ -30,7 +44,11 @@ export function withPartner(state: SpatialPrevisState): SpatialPrevisState {
     lens.position.copy(position)
     lens.lookAt(target.x, target.y, target.z)
     lens.updateMatrixWorld()
-    return { lens, actor, leadX: new Vector3(actor.x, actor.y + 1, actor.z).project(lens).x }
+    const projected = routes.map(route => {
+      const p = sampleActorRoute(route, time)
+      return new Vector3(p.x, p.y + 1, p.z).project(lens).x
+    })
+    return { lens, actor, projected }
   })
   const head = new Vector3()
   const feet = new Vector3()
@@ -39,14 +57,14 @@ export function withPartner(state: SpatialPrevisState): SpatialPrevisState {
   for (let x = -3.75; x <= 3.75; x += 0.25) {
     for (let z = -2.25; z <= 2.25; z += 0.25) {
       const point = { x, y: 0, z }
-      if (!isActorPositionClear(point) || nearPath(point, path, 1.3) || nearPath(point, cameras, 1.1)) continue
+      if (!isActorPositionClear(point) || paths.some(path => nearPath(point, path, 1.3)) || nearPath(point, cameras, 1.1)) continue
       let score = 0
-      for (const { lens, actor, leadX } of views) {
+      for (const { lens, actor, projected } of views) {
         head.set(x, 1.8, z).project(lens)
         feet.set(x, 0, z).project(lens)
-        // Favour a readable two-shot over silhouettes overlapping in the viewfinder.
+        // Favour readable group shots over silhouettes overlapping in the viewfinder.
         if (Math.abs(head.x) < 0.9 && Math.abs(head.y) < 0.95 && Math.abs(head.z) < 1 && Math.abs(feet.y) < 0.99) {
-          score += Math.abs(head.x - leadX) > 0.22 ? 1 : 0.25
+          score += projected.every(x => Math.abs(head.x - x) > 0.22) ? 1 : 0.25
         } else score -= 2
         score -= 0.12 * Math.hypot(actor.x - x, actor.z - z)
       }
@@ -55,7 +73,9 @@ export function withPartner(state: SpatialPrevisState): SpatialPrevisState {
   }
   if (!best) return state
   const position = best
-  const id = state.actor.id === 'actor-2' ? 'actor-b' : 'actor-2'
+  const ids = new Set(cast.map(key => state[key]!.id))
+  let id = 'actor-' + (actorTracks.indexOf(track) + 1)
+  while (ids.has(id)) id += '-' + track
   const keyframes = [0, state.durationSec / 2, state.durationSec].map((timeSec, index) => {
     const lead = sampleActorRoute(route, timeSec)
     return {
@@ -63,5 +83,5 @@ export function withPartner(state: SpatialPrevisState): SpatialPrevisState {
       headingDeg: Math.atan2(lead.x - position.x, lead.z - position.z) * 180 / Math.PI,
     }
   })
-  return { ...state, partner: { id, name: '演员 B', keyframes } }
+  return { ...state, [track]: { id, name: actorLabel(track), keyframes } }
 }

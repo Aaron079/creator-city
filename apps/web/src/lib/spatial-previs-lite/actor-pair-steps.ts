@@ -9,10 +9,10 @@ import { sampleActorRoute, type ActorRoute } from './actor-routing'
 export function plantPairSteps(actor: ReturnType<typeof sampleActorPerformance>, route: ActorRoute, time: number) {
   if (actor.action !== 'walk-cycle' || !actor.frame.manualHeading) return
   const segment = route.segments.find(s => time >= s.movementStartTime && time < s.movementEndTime)
-  if (!segment || segment.points.length !== 2) return
+  if (!segment) return
   const { movementStartTime: start, movementEndTime: end, totalLength: length } = segment
   const forward = new Vector3(0, 0, 1).applyAxisAngle(new Vector3(0, 1, 0), MathUtils.degToRad(actor.frame.headingDeg))
-  const travel = new Vector3().copy(segment.points[1]!).sub(segment.points[0]!).dot(forward)
+  const travel = new Vector3().copy(segment.points.at(-1)!).sub(segment.points[0]!).dot(forward)
   if (Math.abs(travel) < length - 0.0001) return
 
   const steps = Math.max(3, Math.ceil(length / 0.32) + 1)
@@ -33,7 +33,7 @@ export function plantPairSteps(actor: ReturnType<typeof sampleActorPerformance>,
   // foot leaves the previous anchor and lands at the next before weight transfers.
   const anchor = (index: number) => {
     const atStart = index <= 0, atEnd = index >= steps - 1
-    const mark = atStart ? segment.points[0]! : atEnd ? segment.points[1]!
+    const mark = atStart ? segment.points[0]! : atEnd ? segment.points.at(-1)!
       : sampleActorRoute(route, start + (index + 0.5) * (end - start) / steps)
     const z = new Vector3().copy(mark).sub(actor.frame.position).dot(forward)
     return new Vector3(atStart || atEnd ? 0.202502 : 0.096, 0.073995, z + 0.013825)

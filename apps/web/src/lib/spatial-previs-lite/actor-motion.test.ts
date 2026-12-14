@@ -505,3 +505,24 @@ test('a turn at rest alternates weight and anchors both ankle and toe of the sup
     assert.equal(lifted.size, 2)
   }
 })
+
+test('one-shot cues complete before idle or another cue, including tightly spaced dialogue', () => {
+  const base = createDefaultSpatialPrevis('scene').actor.keyframes[0]!
+  for (const [action, next, start, end, peak] of [
+    ['gesture', 'idle', 6.2, 8.4, 7.05],
+    ['nod', 'gesture', 7.9, 9.6, 8.4],
+    ['gesture', 'nod', 1, 1.8, 1.4],
+  ] as const) {
+    const frames = [
+      { ...base, actionClipId: action, timeSec: start },
+      { ...base, actionClipId: next, timeSec: end },
+    ]
+    const middle = sampleActorAction(frames, peak)
+    assert.equal(middle.action, action)
+    assert.equal(middle.transition, undefined)
+    assert.ok(Math.abs(middle.progress - 0.5) < 1e-6)
+    const tail = sampleActorAction(frames, end - 1e-5)
+    assert.ok(tail.action === 'idle' || tail.progress > 0.999)
+    assert.equal(sampleActorAction(frames, end).action, next)
+  }
+})

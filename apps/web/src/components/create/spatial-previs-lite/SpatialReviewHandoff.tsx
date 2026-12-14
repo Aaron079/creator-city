@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { interactionIssue } from '@/lib/spatial-previs-lite/interaction'
+import { buildCastHandoff } from '@/lib/spatial-previs-lite/cast-handoff'
 import { comparisonUrl, saveShot, shotStarts, type SpatialShot } from '@/lib/spatial-previs-lite/shot-handoff'
 import { buildSpatialVideoDraft } from '@/lib/spatial-previs-lite/director-instructions'
 import {
@@ -88,7 +89,7 @@ function ReviewDialog({ state, videoUrl, onSeek, onCreateVideoDraft, close, ...s
       ))}
       {!projectMode && (
         <div className="space-y-2">
-          <p className="text-xs text-zinc-300">预演构图 · 每 0.25 秒检查人物中心、机位距离{state.partner ? '、两人间距与前后遮挡' : ''}，点击问题返回导演台调整。</p>
+          <p className="text-xs text-zinc-300">预演构图 · 每 0.25 秒检查人物中心、机位距离{state.partner || state.third || state.fourth ? '、演员间距与前后遮挡' : ''}，点击问题返回导演台调整。</p>
           {issues.length === 0 && <p className="text-xs text-teal-200">采样点未见人物中心出画或机位过近。</p>}
           {issues.map(issue => <button key={issue.time} type="button" className={button} onClick={() => { onSeek(issue.time); close() }}>{issue.time}s · {issue.label} ↗</button>)}
         </div>
@@ -108,7 +109,8 @@ function ReviewCut({ state, asset, videoUrl, onCreateVideoDraft, renderShot, wor
   const shotNote = sourceShot?.note
   const [playhead] = useState(() => Number(playheadSec.toFixed(1)))
   const cue = !asset && state.interaction && !interactionIssue(state) ? state.interaction : undefined
-  const pairStart = cue && Math.min(state.durationSec - 5, Math.max(0, (cue.startSec + cue.endSec - 5) / 2))
+  const firstLine = !asset && state.lines?.[0]
+  const pairStart = firstLine ? Math.min(firstLine.timeSec, state.durationSec - 5) : cue && Math.min(state.durationSec - 5, Math.max(0, (cue.startSec + cue.endSec - 5) / 2))
   const initial = !asset && shotStart !== undefined && shotStart < state.durationSec ? shotStart : pairStart ?? 0
   const [start, setStart] = useState(initial)
   const [notes, setNotes] = useState<Record<number, string>>(!asset && shotNote ? { [initial]: shotNote } : {})
@@ -236,12 +238,19 @@ function ReviewCut({ state, asset, videoUrl, onCreateVideoDraft, renderShot, wor
           }}>
             {shotStarts(state.durationSec, playhead, shotStart, pairStart).map(time => (
               <option key={time} value={time}>
-                {time === pairStart ? '互动 · ' : time === playhead && time % 5 !== 0 ? '时间尺 · ' : ''}{time}–{Math.min(time + 5, state.durationSec)} 秒{time + 5 > state.durationSec ? ' · 末尾保持至 5 秒' : ''}
+                {time === pairStart ? firstLine ? '对白 · ' : '互动 · ' : time === playhead && time % 5 !== 0 ? '时间尺 · ' : ''}{time}–{Math.min(time + 5, state.durationSec)} 秒{time + 5 > state.durationSec ? ' · 末尾保持至 5 秒' : ''}
               </option>
             ))}
           </select>
         </label>
         {!clip && <button type="button" className={button} disabled={!!busy} onClick={prepareClip}>预览这 5 秒</button>}
+        {!asset && <button type="button" className={button} disabled={!!busy} onClick={() => {
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(buildCastHandoff(state, start))], { type: 'application/json' }))
+          link.download = '调度-' + start + 's.json'
+          link.click()
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+        }}>下载调度 JSON</button>}
         {clip && <>
           <a className="text-teal-200 hover:underline" href={clip.url} download={`白模-${start}s.mp4`}>下载 MP4</a>
           <span className="text-zinc-400">1080p · 24 fps · {(clip.file.size / 1048576).toFixed(1)} MB</span>

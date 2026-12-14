@@ -43,3 +43,14 @@ test('paired approaches and retreats keep a planted foot including the first and
     assert.equal(lifted.size, 2)
   }
 })
+
+test('an intermediate collinear routing point does not disable foot planting', () => {
+  const state = interactionRehearsal(createDefaultSpatialPrevis('pair'), 'shake')
+  const a = buildActorRoute(state.actor.keyframes), b = buildActorRoute(state.partner!.keyframes)
+  const before = sampleEnsemble(a, b, 1.1, state.interaction)
+  const points = a.segments[0]!.points
+  const half = a.segments[0]!.totalLength / 2
+  a.segments[0]!.lengths = [half, half]
+  points.splice(1, 0, new Vector3().copy(points[0]!).lerp(points[1]!, 0.5))
+  assert.deepEqual(sampleEnsemble(a, b, 1.1, state.interaction), before)
+})

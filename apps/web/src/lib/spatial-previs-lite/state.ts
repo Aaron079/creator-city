@@ -3,6 +3,22 @@ import { normalizeRoomDimensions, type RoomDimensions, ACTOR_SOFA_SEAT_POSITION,
 
 export type SpatialVec3 = { x: number; y: number; z: number }
 
+export const actorTracks = ['actor', 'partner', 'third', 'fourth'] as const
+export type ActorTrack = typeof actorTracks[number]
+export type DialogueLine = { speaker: ActorTrack; timeSec: number; text: string }
+
+export function castTracks(state: SpatialPrevisState): ActorTrack[] {
+  return actorTracks.filter(track => state[track])
+}
+
+export function actorLabel(track: ActorTrack): string {
+  return '演员 ' + 'ABCD'[actorTracks.indexOf(track)]
+}
+
+function isActorTrack(value: unknown): value is ActorTrack {
+  return actorTracks.some(track => track === value)
+}
+
 export type InteractionKind = 'shake' | 'carry' | 'embrace'
 export type Interaction = { kind: InteractionKind; startSec: number; endSec: number }
 
@@ -13,6 +29,7 @@ export type SpatialActorKeyframe = {
   headingDeg: number
   manualHeading?: boolean
   lookAtPartner?: true
+  lookAt?: ActorTrack
   actionClipId: string | null
 }
 
@@ -23,6 +40,7 @@ export type SpatialCameraKeyframe = {
   target: SpatialVec3
   focalLengthMm: number
   cutToNext?: true
+  focus?: ActorTrack | 'all'
   moveId?: CameraMoveId
   moveBase?: { id: string; position: SpatialVec3; target: SpatialVec3; focalLengthMm: number }
 }
@@ -35,6 +53,9 @@ export type SpatialPrevisState = {
   interaction?: Interaction
   actor: { id: string; name: string; keyframes: SpatialActorKeyframe[] }
   partner?: SpatialPrevisState['actor']
+  third?: SpatialPrevisState['actor']
+  fourth?: SpatialPrevisState['actor']
+  lines?: DialogueLine[]
   camera: { id: string; followActor: boolean; keyframes: SpatialCameraKeyframe[] }
 }
 
@@ -123,6 +144,7 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
           position,
           target: readVector(record.target, vector(0, 1, 0)),
           focalLengthMm: Math.max(18, Math.min(100, finite(record.focalLengthMm, 35))),
+          ...(record.focus === 'all' || isActorTrack(record.focus) ? { focus: record.focus } : {}),
           ...(record.cutToNext === true ? { cutToNext: true } : {}),
           ...(move ? { moveId: move.id } : {}),
           ...(move && typeof base.id === 'string' ? { moveBase: {
@@ -137,14 +159,20 @@ function normalizeKeyframes<T extends SpatialActorKeyframe | SpatialCameraKeyfra
           timeSec: clampedTime,
           position: actorPosition,
           headingDeg: finite(record.headingDeg, 0),
-          ...(record.lookAtPartner === true ? { lookAtPartner: true } : {}),
+          ...(isActorTrack(record.lookAt) ? { lookAt: record.lookAt } : record.lookAtPartner === true ? { lookAtPartner: true } : {}),
           ...(record.manualHeading === true ? { manualHeading: true } : {}),
           actionClipId,
         }) as T
     normalized.set(clampedTime, keyframe)
   }
   if (!normalized.size) return fallback
-  return [...normalized.values()].sort((left, right) => left.timeSec - right.timeSec)
+  const frames = [...normalized.values()].sort((left, right) => left.timeSec - right.timeSec)
+  const ids = new Set<string>()
+  for (const frame of frames) {
+    while (ids.has(frame.id)) frame.id += '-' + frame.timeSec
+    ids.add(frame.id)
+  }
+  return frames
 }
 
 export function normalizeSpatialPrevis(value: unknown, projectId: string): SpatialPrevisState {
@@ -153,12 +181,6 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
   const durationSec = Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, finite(record.durationSec, fallback.durationSec)))
   const actorRecord = asRecord(record.actor)
   const actorId = typeof actorRecord.id === 'string' ? actorRecord.id : fallback.actor.id
-  const partner = asRecord(record.partner)
-  const partnerFrames = Array.isArray(partner.keyframes) ? partner.keyframes.filter((point) => {
-    const { x, y, z } = asRecord(asRecord(point).position)
-    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
-  }) : []
-  const keyframes = normalizeKeyframes<SpatialActorKeyframe>(partnerFrames, durationSec, [], false)
   const { kind, startSec, endSec } = asRecord(record.interaction)
   const interaction: Interaction | undefined = (kind === 'shake' || kind === 'carry' || kind === 'embrace')
     && typeof startSec === 'number' && typeof endSec === 'number' && startSec >= 0 && startSec < endSec && endSec <= durationSec
@@ -167,7 +189,7 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
   const fallbackScale = durationSec / fallback.durationSec
   const actorFallback = fallback.actor.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * fallbackScale }))
   const cameraFallback = fallback.camera.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * fallbackScale }))
-  return {
+  const state: SpatialPrevisState = {
     version: 2,
     projectId,
     durationSec,
@@ -177,38 +199,87 @@ export function normalizeSpatialPrevis(value: unknown, projectId: string): Spati
       name: typeof actorRecord.name === 'string' ? actorRecord.name : fallback.actor.name,
       keyframes: normalizeKeyframes(actorRecord.keyframes, durationSec, actorFallback, false),
     },
-    ...(typeof partner.id === 'string' && partner.id.trim() && partner.id !== actorId && keyframes.length
-      ? { ...(interaction ? { interaction } : {}), partner: { id: partner.id, name: typeof partner.name === 'string' ? partner.name : '演员 B', keyframes } } : {}),
     camera: {
       id: typeof cameraRecord.id === 'string' ? cameraRecord.id : fallback.camera.id,
       followActor: record.version === 2 && cameraRecord.followActor === true,
       keyframes: normalizeKeyframes(cameraRecord.keyframes, durationSec, cameraFallback, true),
     },
   }
+  const ids = new Set([actorId])
+  for (const track of actorTracks) {
+    if (track === 'actor') continue
+    const raw = asRecord(record[track])
+    if (typeof raw.id !== 'string' || !raw.id.trim() || ids.has(raw.id) || !Array.isArray(raw.keyframes)) continue
+    const frames = raw.keyframes.filter(point => {
+      const { x, y, z } = asRecord(asRecord(point).position)
+      return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+    })
+    const keyframes = normalizeKeyframes<SpatialActorKeyframe>(frames, durationSec, [], false)
+    if (!keyframes.length) continue
+    ids.add(raw.id)
+    state[track] = { id: raw.id, name: typeof raw.name === 'string' ? raw.name : actorLabel(track), keyframes }
+  }
+  if (state.partner && interaction) state.interaction = interaction
+  if (Array.isArray(record.lines)) {
+    const lines: DialogueLine[] = []
+    for (const value of record.lines) {
+      const { speaker, timeSec, text } = asRecord(value)
+      if (isActorTrack(speaker) && typeof timeSec === 'number' && timeSec >= 0 && timeSec < durationSec
+        && typeof text === 'string' && text.trim()) lines.push({ speaker, timeSec, text })
+    }
+    if (lines.length) state.lines = lines.sort((a, b) => a.timeSec - b.timeSec)
+  }
+  return pruneCastReferences(state)
+}
+
+// Removing a performer must not transfer their cues to the next occupant of that track.
+export function pruneCastReferences(state: SpatialPrevisState): SpatialPrevisState {
+  const next = { ...state }
+  for (const track of castTracks(state)) {
+    const actor = state[track]!
+    const stale = (k: SpatialActorKeyframe) => k.lookAt ? k.lookAt === track || !state[k.lookAt]
+      : k.lookAtPartner && (!state.partner || (track !== 'actor' && track !== 'partner'))
+    if (!actor.keyframes.some(stale)) continue
+    next[track] = { ...actor, keyframes: actor.keyframes.map(k => {
+      if (!stale(k)) return k
+      const key = { ...k }
+      delete key.lookAt
+      delete key.lookAtPartner
+      return key
+    }) }
+  }
+  const missing = (k: SpatialCameraKeyframe) => k.focus && k.focus !== 'all' && !state[k.focus]
+  if (state.camera.keyframes.some(missing)) {
+    next.camera = { ...state.camera, keyframes: state.camera.keyframes.map(k => {
+      if (!missing(k)) return k
+      const key = { ...k }
+      delete key.focus
+      return key
+    }) }
+  }
+  if (!state.partner) delete next.interaction
+  if (state.lines) {
+    next.lines = state.lines.filter(line => state[line.speaker])
+    if (!next.lines.length) delete next.lines
+  }
+  return next
 }
 
 export function resizeSpatialPrevisDuration(state: SpatialPrevisState, durationSec: number): SpatialPrevisState {
   const nextDuration = Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, durationSec))
   const scale = nextDuration / state.durationSec
-  return normalizeSpatialPrevis({
-    ...state,
-    durationSec: nextDuration,
-    ...(state.interaction ? { interaction: {
-      kind: state.interaction.kind, startSec: state.interaction.startSec * scale, endSec: state.interaction.endSec * scale,
-    } } : {}),
-    actor: {
-      ...state.actor,
-      keyframes: state.actor.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * scale })),
-    },
-    ...(state.partner ? { partner: {
-      ...state.partner,
-      keyframes: state.partner.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * scale })),
-    } } : {}),
-    camera: {
-      ...state.camera,
-      keyframes: state.camera.keyframes.map((frame) => ({ ...frame, timeSec: frame.timeSec * scale })),
-    },
-  }, state.projectId)
+  const next = { ...state, durationSec: nextDuration }
+  for (const track of castTracks(state)) {
+    const actor = state[track]!
+    next[track] = { ...actor, keyframes: actor.keyframes.map(frame => ({ ...frame, timeSec: frame.timeSec * scale })) }
+  }
+  if (state.lines) next.lines = state.lines.map(line => ({ ...line, timeSec: line.timeSec * scale }))
+  if (state.interaction) {
+    const { kind, startSec, endSec } = state.interaction
+    next.interaction = { kind, startSec: startSec * scale, endSec: endSec * scale }
+  }
+  next.camera = { ...state.camera, keyframes: state.camera.keyframes.map(frame => ({ ...frame, timeSec: frame.timeSec * scale })) }
+  return normalizeSpatialPrevis(next, state.projectId)
 }
 
 function lerp(a: number, b: number, t: number) {

@@ -1,10 +1,10 @@
 import { interactionIssue } from './interaction'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { sampleActorPerformance, stationaryTurn } from './actor-performance'
-import { buildActorRoute } from './actor-routing'
+import { prepareCast } from './cast-performance'
 import { cameraVerticalFovDegrees } from './camera-framing'
 import { sampleFollowCameraFrame } from './camera-moves'
-import type { SpatialPrevisState } from './state'
+import { actorLabel, type SpatialPrevisState } from './state'
 
 export type ReviewIssue = { time: number; label: string }
 export type ProjectVideo = {
@@ -55,8 +55,10 @@ function framingIssue(point: Vector3, camera: PerspectiveCamera, name = '') {
 }
 
 // Trace a ray to the rear performer's upper chest through an approximate torso cylinder.
-function occlusion(eye: Vector3, a: Vector3, b: Vector3) {
+function occlusion(eye: Vector3, a: Vector3, b: Vector3, aName: string, bName: string, focus?: string) {
   const frontA = eye.distanceToSquared(a) < eye.distanceToSquared(b)
+  const [near, far] = frontA ? [aName, bName] : [bName, aName]
+  if (focus && far !== focus) return ''
   const [front, back] = frontA ? [a, b] : [b, a]
   const dx = back.x - eye.x, dz = back.z - eye.z
   const depth = dx * dx + dz * dz
@@ -65,20 +67,20 @@ function occlusion(eye: Vector3, a: Vector3, b: Vector3) {
   if (t <= 0 || t >= 1) return ''
   const height = eye.y + (back.y + 0.2 - eye.y) * t - front.y
   if (height < -0.12 || height > 0.62 || Math.hypot(eye.x + dx * t - front.x, eye.z + dz * t - front.z) > 0.19) return ''
-  return frontA ? '演员 A 可能遮挡演员 B' : '演员 B 可能遮挡演员 A'
+  return near + ' 可能遮挡' + far
 }
 
 // Project the actor's torso into the same 16:9 camera as the exported preview.
 // A close-up can crop the feet intentionally, so do not reject cropped limbs.
 export function inspectBlocking(state: SpatialPrevisState, fps: 4 | 24 = 4): ReviewIssue[] {
-  const route = buildActorRoute(state.actor.keyframes)
+  const routes = prepareCast(state)
   const camera = new PerspectiveCamera(50, 16 / 9, 0.01, 100)
-  const partnerRoute = state.partner && buildActorRoute(state.partner.keyframes)
   const issues: ReviewIssue[] = []
   const warning = interactionIssue(state)
   if (warning && state.interaction) issues.push({ time: state.interaction.startSec, label: warning })
-  for (const [track, name] of [[route, partnerRoute ? '演员 A' : '人物'], [partnerRoute, '演员 B']] as const) {
-    track?.segments.forEach((segment, i) => {
+  for (const { route: track, track: role } of routes) {
+    const name = routes.length > 1 ? actorLabel(role) : '人物'
+    track.segments.forEach((segment, i) => {
       const pivot = stationaryTurn(track, i)
       if (pivot && Math.abs(pivot.delta) >= 45 && pivot.duration < pivot.recommended - 0.001) {
         const seconds = (Math.ceil(pivot.recommended * 10) / 10).toFixed(1)
@@ -87,24 +89,36 @@ export function inspectBlocking(state: SpatialPrevisState, fps: 4 | 24 = 4): Rev
     })
   }
   let previous: string[] = []
-  let close = false
+  const close = new Set<string>()
   for (let sample = 0; sample <= Math.ceil(state.durationSec * fps); sample++) {
     const time = Math.min(sample / fps, state.durationSec)
-    const actor = sampleActorPerformance(route, time)
-    const { position, target, focalLengthMm } = sampleFollowCameraFrame(state, time, actor.frame.position, route)
+    const actors = routes.map(r => sampleActorPerformance(r.route, time))
+    const { position, target, focalLengthMm, focus } = sampleFollowCameraFrame(state, time, actors[0]!.frame.position, routes[0]!.route)
+    const subject = focus && focus !== 'all' ? actorLabel(focus) : undefined
     camera.fov = cameraVerticalFovDegrees(focalLengthMm, camera.aspect)
     camera.position.copy(position)
     camera.lookAt(target.x, target.y, target.z)
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    const a = torso(actor)
-    const b = partnerRoute && torso(sampleActorPerformance(partnerRoute, time))
-    // A narrow hysteresis band prevents every sway of the torso from starting a new warning.
-    close = !!b && a.distanceTo(b) < (close ? 0.5 : 0.4)
-    const labels = [framingIssue(a, camera, b ? '演员 A · ' : '')]
-    if (b) labels.push(framingIssue(b, camera, '演员 B · '))
-    if (close) labels.push('演员 A、B 间距过近，检查身体接触')
-    if (b && !labels.some(Boolean)) labels.push(occlusion(camera.position, a, b))
+    const bodies = actors.map(torso)
+    const labels: string[] = []
+    for (const [i, a] of bodies.entries()) {
+      const name = actorLabel(routes[i]!.track)
+      if (!subject || subject === name || camera.position.distanceTo(a) < 0.45) {
+        labels.push(framingIssue(a, camera, bodies.length > 1 ? name + ' · ' : ''))
+      }
+      for (let j = 0; j < i; j++) {
+        const b = bodies[j]!, other = actorLabel(routes[j]!.track)
+        const pair = other + '、' + name.slice(-1)
+        if (a.distanceTo(b) < (close.has(pair) ? 0.5 : 0.4)) {
+          close.add(pair)
+          labels.push(pair + ' 间距过近，检查身体接触')
+        } else {
+          close.delete(pair)
+          labels.push(occlusion(camera.position, b, a, other, name, subject))
+        }
+      }
+    }
     const started = labels.filter(label => label && !previous.includes(label))
     if (started.length) issues.push({ time, label: started.join(' · ') })
     previous = labels

@@ -70,9 +70,16 @@ export function sampleActorAction(keyframes: SpatialActorKeyframe[], timeSec: nu
   const duration = next ? next.timeSec - frame.timeSec : 0
   const requested = actorAction(frame.actionClipId)
   const elapsed = Math.max(0, timeSec - frame.timeSec)
-  const action = cueLength(requested) && elapsed >= cueLength(requested) ? 'idle' : requested
+  const cue = cueLength(requested)
+  const action = cue && elapsed >= cue ? 'idle' : requested
   const upcoming = next ? actorAction(next.actionClipId) : null
   const nextAction = upcoming && cueLength(upcoming) ? 'idle' : upcoming
+  // Nods and gestures already return to rest. Fit the full arc before the
+  // next cue instead of blending away its peak in the generic transition.
+  if (cue && action === requested && nextAction === 'idle' && duration > 0) {
+    const progress = elapsed / Math.min(duration, cue)
+    return { action, progress, phase: progress }
+  }
   const transitionDuration = Math.min(POSE_TRANSITION_SEC, duration)
   const transitionStart = next ? next.timeSec - transitionDuration : Number.POSITIVE_INFINITY
   const progress = actionProgress(action, elapsed, duration)

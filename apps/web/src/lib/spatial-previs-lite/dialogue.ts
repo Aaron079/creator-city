@@ -3,12 +3,14 @@ import { sampleActorPerformance } from './actor-performance'
 import { applyCameraMove } from './camera-moves'
 import { patchActorKeyframe, patchCameraKeyframe, type ActorTrack } from './editing'
 import { SOFA, SOFA_SEATS } from './room-layout'
-import { resizeSpatialPrevisDuration, type SpatialPrevisState } from './state'
+import { castTracks, resizeSpatialPrevisDuration, type SpatialPrevisState } from './state'
 
 export function facePartner(state: SpatialPrevisState, track: ActorTrack, id: string) {
   const point = state[track]?.keyframes.find(key => key.id === id)
-  if (!point || !state.partner || point.actionClipId === 'sit-down') return state
-  const other = track === 'actor' ? state.partner : state.actor
+  if (!point || point.actionClipId === 'sit-down') return state
+  const target = point.lookAt ?? castTracks(state).find(t => t !== track)
+  const other = target && state[target]
+  if (!other) return state
   const p = sampleActorRoute(buildActorRoute(other.keyframes), point.timeSec)
   const headingDeg = Math.atan2(p.x - point.position.x, p.z - point.position.z) * 180 / Math.PI
   return patchActorKeyframe(state, id, { manualHeading: true, headingDeg }, track)
@@ -48,14 +50,14 @@ export function dialogueAngle(state: SpatialPrevisState, id: string, view: Dialo
     const middle = { x: (a.x + b.x) / 2, y: Math.min(a.y, b.y), z: (a.z + b.z) / 2 }
     const distance = Math.max(3.8, length * 1.2)
     return patchCameraKeyframe(base, id, {
-      position: point(middle, 0, distance, 1.45), target: point(middle, 0, 0, 0.96), focalLengthMm: 30,
+      focus: 'all', position: point(middle, 0, distance, 1.45), target: point(middle, 0, 0, 0.96), focalLengthMm: 30,
     })
   }
   const forward = view === 'overA'
   const near = forward ? a : b
   const far = forward ? b : a
   return patchCameraKeyframe(base, id, {
-    position: point(near, forward ? -1 : 1, 0.82, 1.52),
+    focus: forward ? 'partner' : 'actor', position: point(near, forward ? -1 : 1, 0.82, 1.52),
     target: point(far, 0, -0.11 * (1 + length), 1.36), focalLengthMm: 34,
   })
 }
