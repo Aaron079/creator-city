@@ -1,4 +1,4 @@
-import type { SpatialActorKeyframe, SpatialVec3 } from './state'
+import type { SpatialActorKeyframe, SpatialPrevisState, SpatialVec3 } from './state'
 import { isActorPositionClear, isActorSeatPosition, resolveActorPosition } from './room-layout'
 import { POSE_TRANSITION_SEC } from './actor-motion'
 
@@ -196,4 +196,17 @@ export function sampleActorRouteDistance(route: ActorRoute, timeSec: number): nu
   if (segmentIndex < 0) return 0
   const segment = route.segments[segmentIndex]!
   return route.segments.slice(0, segmentIndex).reduce((total, item) => total + item.totalLength, 0) + segment.totalLength * segmentProgressAtTime(segment, timeSec)
+}
+
+// Keep the performers' floor space separate between marks as well as at their endpoints.
+export function firstOverlap(state: SpatialPrevisState): number | undefined {
+  if (!state.partner) return
+  const a = buildActorRoute(state.actor.keyframes)
+  const b = buildActorRoute(state.partner.keyframes)
+  for (let i = 0; i <= Math.ceil(state.durationSec * 24); i++) {
+    const time = Math.min(state.durationSec, i / 24)
+    const p = sampleActorRoute(a, time)
+    const q = sampleActorRoute(b, time)
+    if (Math.hypot(p.x - q.x, p.z - q.z) < 0.5) return time
+  }
 }

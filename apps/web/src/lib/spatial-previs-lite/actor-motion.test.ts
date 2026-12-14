@@ -473,3 +473,35 @@ test('rest marks preserve travel direction, then turn smoothly before a change o
     assert.equal(sampleActorPerformance(route, 6).frame.headingDeg, x > 0 ? 90 : -90)
   }
 })
+
+test('a turn at rest alternates weight and anchors both ankle and toe of the supporting foot', () => {
+  const [a, b, c] = createDefaultSpatialPrevis('pivot').actor.keyframes
+  const still = { ...b!, position: { x: 0, y: 0, z: 1 }, timeSec: 4, actionClipId: 'idle' }
+  const resume = { ...still, timeSec: 6, id: 'resume' }
+  for (const marks of [
+    [a!, still, resume, { ...c!, position: a!.position }],
+    [a!, still, resume, { ...c!, position: { x: 0, y: 0, z: -1 } }],
+    [a!, still, resume, { ...c!, position: { x: 0, y: 0, z: 2 } }],
+    [{ ...still, manualHeading: true }, { ...resume, manualHeading: true, headingDeg: 180 }],
+  ]) {
+    const route = buildActorRoute(marks)
+    const feet = (i: number) => {
+      const { pose, frame } = sampleActorPerformance(route, i / 24)
+      const joint = (name: string) => worldBonePosition(name, pose).applyAxisAngle(new Vector3(0, 1, 0), frame.headingDeg * Math.PI / 180)
+      return ['L', 'R'].map(side => ({ ankle: joint('foot.' + side), toe: joint('toe1-1.' + side) }))
+    }
+    let previous = feet(96)
+    const lifted = new Set<number>()
+    for (let i = 97; i <= 144; i++) {
+      const current = feet(i)
+      const drift = current.map(({ ankle, toe }, j) => {
+        if (ankle.y - current[1 - j]!.ankle.y > 0.025) lifted.add(j)
+        const slip = (a: Vector3, b: Vector3) => Math.hypot(a.x - b.x, a.z - b.z)
+        return Math.max(slip(ankle, previous[j]!.ankle), slip(toe, previous[j]!.toe))
+      })
+      assert.ok(Math.min(...drift) < 0.004, 'both feet sliding at frame ' + i)
+      previous = current
+    }
+    assert.equal(lifted.size, 2)
+  }
+})

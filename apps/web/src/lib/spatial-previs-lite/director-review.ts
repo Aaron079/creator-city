@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three'
-import { sampleActorPerformance } from './actor-performance'
+import { sampleActorPerformance, stationaryTurn } from './actor-performance'
 import { buildActorRoute } from './actor-routing'
 import { cameraVerticalFovDegrees } from './camera-framing'
 import { sampleFollowCameraFrame } from './camera-moves'
@@ -74,6 +74,15 @@ export function inspectBlocking(state: SpatialPrevisState, fps: 4 | 24 = 4): Rev
   const camera = new PerspectiveCamera(50, 16 / 9, 0.01, 100)
   const partnerRoute = state.partner && buildActorRoute(state.partner.keyframes)
   const issues: ReviewIssue[] = []
+  for (const [track, name] of [[route, partnerRoute ? '演员 A' : '人物'], [partnerRoute, '演员 B']] as const) {
+    track?.segments.forEach((segment, i) => {
+      const pivot = stationaryTurn(track, i)
+      if (pivot && Math.abs(pivot.delta) >= 45 && pivot.duration < pivot.recommended - 0.001) {
+        const seconds = (Math.ceil(pivot.recommended * 10) / 10).toFixed(1)
+        issues.push({ time: segment.startTime, label: name + '转身过快，建议预留 ' + seconds + ' 秒' })
+      }
+    })
+  }
   let previous: string[] = []
   let close = false
   for (let sample = 0; sample <= Math.ceil(state.durationSec * fps); sample++) {
@@ -97,7 +106,7 @@ export function inspectBlocking(state: SpatialPrevisState, fps: 4 | 24 = 4): Rev
     if (started.length) issues.push({ time, label: started.join(' · ') })
     previous = labels
   }
-  return issues
+  return issues.sort((a, b) => a.time - b.time)
 }
 
 export function inspectFrame(frame: Uint8ClampedArray, previous?: Uint8ClampedArray): string | undefined {

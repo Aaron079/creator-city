@@ -14,14 +14,14 @@ import { applyCameraMove, CAMERA_MOVE_OPTIONS, cameraPathSegments, sampleFollowC
 import { ACTOR_ACTIONS, actorMotionJointNameForRigBone, isActorRenderableMesh } from '@/lib/spatial-previs-lite/actor-motion'
 import { createGroundSampler } from '@/lib/spatial-previs-lite/actor-contact'
 import { sampleActorPerformance } from '@/lib/spatial-previs-lite/actor-performance'
-import { buildActorRoute, sampleActorRoute } from '@/lib/spatial-previs-lite/actor-routing'
-import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition } from '@/lib/spatial-previs-lite/room-layout'
+import { firstOverlap, buildActorRoute, sampleActorRoute } from '@/lib/spatial-previs-lite/actor-routing'
+import { SOFA_SEATS } from '@/lib/spatial-previs-lite/room-layout'
 import type { SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { resizeSpatialPrevisDuration } from '@/lib/spatial-previs-lite/state'
 import { createFrameWriter, getSpatialPreviewVideoFormat, previewFrameRange, SPATIAL_PREVIEW_VIDEO } from '@/lib/spatial-previs-lite/preview-video'
 import { withPartner } from '@/lib/spatial-previs-lite/supporting-actor'
-import { dialogueAngle, dialogueRehearsal, facePartner, firstOverlap, setCameraCut } from '@/lib/spatial-previs-lite/dialogue'
-import { type ActorTrack, insertActorKeyframe, insertCameraKeyframe, moveActorKeyframeOnFloor, moveCameraKeyframeOnFloor, patchActorKeyframe, patchCameraKeyframe, removeActorKeyframe, removeCameraKeyframe, suggestKeyframeTime } from '@/lib/spatial-previs-lite/editing'
+import { dialogueAngle, dialogueRehearsal, facePartner, seatedRehearsal, setCameraCut } from '@/lib/spatial-previs-lite/dialogue'
+import { type ActorTrack, insertActorKeyframe, insertCameraKeyframe, moveActorKeyframeOnFloor, moveCameraKeyframeOnFloor, patchActorKeyframe, patchCameraKeyframe, removeActorKeyframe, removeCameraKeyframe, suggestKeyframeTime, suggestSeatTiming } from '@/lib/spatial-previs-lite/editing'
 import { CameraMarker } from './CameraMarker'
 import { WhiteboxRoom, RoomDimensionsControl, CameraFrameGuides } from './WhiteboxRoom'
 import SpatialReviewHandoff from './SpatialReviewHandoff'
@@ -179,7 +179,7 @@ function TrackPointMarker({ track, id, position, selected, onSelect, onDragStart
 function SpatialPointInspector({ selection, state, onChange, onDelete }: {
   selection: SpatialSelection
   state: SpatialPrevisState
-  onChange: (state: SpatialPrevisState) => void
+  onChange: (state: SpatialPrevisState, seatTrack?: ActorTrack) => boolean
   onDelete: () => void
 }) {
   if (!selection) return <div className="rounded-lg border border-white/[0.07] px-3 py-2 text-[11px] text-white/38">点击人物或摄影机的轨迹点，在此独立编辑该点。</div>
@@ -216,14 +216,21 @@ function SpatialPointInspector({ selection, state, onChange, onDelete }: {
     const frame = performer?.keyframes.find((point) => point.id === selection.keyframeId)
     if (!frame) return null
     const setActorAction = (actionClipId: string) => {
-      const position = actionClipId === 'sit-down' && !isActorSeatPosition(frame.position) ? ACTOR_SOFA_SEAT_POSITION : frame.position
       const headingDeg = actionClipId === 'sit-down' ? 0 : frame.headingDeg
-      onChange(patchActorKeyframe(state, frame.id, { actionClipId: actionClipId || null, position, headingDeg }, track))
+      onChange(patchActorKeyframe(state, frame.id, { actionClipId: actionClipId || null, headingDeg }, track), actionClipId === 'sit-down' ? track : undefined)
     }
     return <section className="space-y-2 rounded-lg border border-cyan-100/15 bg-cyan-100/[0.035] p-2.5" aria-label="人物点位检查器">
       <h4 className="text-[11px] font-semibold text-cyan-50/80">{state.partner ? track === 'actor' ? '演员 A' : '演员 B' : '人物点'} · {frame.timeSec.toFixed(1)}s</h4>
       <label className="grid gap-1 text-[11px] text-white/45">人物动作<select aria-label="人物动作" value={frame.actionClipId ?? ''} onChange={(event) => setActorAction(event.target.value)} className="h-7 rounded-md border border-white/10 bg-[#22272d] px-2 text-[11px] text-white/80 outline-none"><option value="">自动走位</option>{ACTOR_ACTIONS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-      {frame.actionClipId === 'sit-down' ? <p className="text-[11px] text-cyan-100/50">将坐姿点放在沙发坐垫范围内，人物会落在座位上。</p> : null}
+      {frame.actionClipId === 'sit-down' && <div role="group" aria-label="沙发落座位置" className="grid grid-cols-3 gap-1.5">
+        {SOFA_SEATS.map((position, index) => <button type="button" key={position.x}
+          aria-pressed={Math.abs(frame.position.x - position.x) < 0.01}
+          style={Math.abs(frame.position.x - position.x) < 0.01 ? { backgroundColor: colors[track], color: '#101518' } : undefined}
+          className="rounded-md border border-white/10 py-1.5 text-[11px] text-white/75 hover:bg-white/10"
+          onClick={() => onChange(patchActorKeyframe(state, frame.id, { position }, track))}>
+          {['左座', '中座', '右座'][index]}
+        </button>)}
+      </div>}
       {numberInput('人物点时间', frame.timeSec, retime)}
       {vectorInputs('人物点位置', frame.position, (position) => onChange(patchActorKeyframe(state, frame.id, { position }, track)))}
       {frame.actionClipId !== 'sit-down' && <>
@@ -273,7 +280,7 @@ function SpatialPointInspector({ selection, state, onChange, onDelete }: {
 export default function SpatialPrevisPanel({ state: saved, onChange: commit, onSave, onClose, onCreateVideoDraft, workflowId, sourceShot }: Props) {
   const shotStart = sourceShot?.startSec
   const [directorDraft, setDirectorDraft] = useState<SpatialPrevisState | null>(null)
-  const [rehearsal, setRehearsal] = useState<{ scene: SpatialPrevisState; previousTime: number } | null>(null)
+  const [rehearsal, setRehearsal] = useState<{ scene: SpatialPrevisState; previousTime: number; seated: boolean } | null>(null)
   const state = rehearsal?.scene ?? directorDraft ?? saved
   const [timeSec, setTimeSec] = useState(shotStart ?? 0)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -299,15 +306,19 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
   const stopRecordingRef = useRef<() => void>(() => {})
   const dragSelection = useRef<SpatialSelection>(null)
   const dragPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), [])
-  const [blockingNotice, setBlockingNotice] = useState('')
+  const [blockingNotice, setBlockingNotice] = useState<string | { message: string; track: ActorTrack; id: string; timeSec: number; position: SpatialVec3 }>('')
   const [removePartner, setRemovePartner] = useState(false)
   const editingLocked = !!directorDraft || !!rehearsal || isRecording
-  const onChange = (update: SpatialPrevisState) => {
+  const onChange = (update: SpatialPrevisState, seatTrack?: ActorTrack) => {
     if (editingLocked) return false
     if (update.partner && (state.actor !== update.actor || state.partner !== update.partner)) {
       const conflict = firstOverlap(update)
       if (conflict !== undefined && firstOverlap(state) === undefined) {
-        setBlockingNotice(`第 ${conflict.toFixed(2)} 秒两人间距不足 0.5 米。已保留原走位，请调整落点或时间。`)
+        const message = `第 ${conflict.toFixed(2)} 秒两人间距不足 0.5 米。已保留原走位。`
+        const alternative = seatTrack && selection ? suggestSeatTiming(state, seatTrack, selection.keyframeId) : undefined
+        setBlockingNotice(alternative && seatTrack && selection
+          ? { message, track: seatTrack, id: selection.keyframeId, ...alternative }
+          : message + '请调整落点或时间。')
         return false
       }
     }
@@ -479,6 +490,15 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
     setPlacementMode(null)
     setBlockingNotice('')
     setTimeSec(selectedTime ?? frame.timeSec)
+  }
+  const startRehearsal = (seated: boolean) => {
+    setRehearsal({ scene: seated ? seatedRehearsal(saved) : dialogueRehearsal(saved), previousTime: rehearsal?.previousTime ?? timeSec, seated })
+    setSelection(null)
+    setPlacementMode(null)
+    setBlockingNotice('')
+    timeRef.current = 0
+    setTimeSec(0)
+    setIsPlaying(true)
   }
   const finishRehearsal = (apply: boolean) => {
     if (!rehearsal) return
@@ -664,7 +684,12 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3 md:grid md:grid-cols-[minmax(0,1.65fr)_minmax(300px,.9fr)] md:p-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,.82fr)]">
         <section ref={setDirectorEventSource} className={`relative min-h-[360px] ${placementMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'} overflow-hidden rounded-xl border border-white/[0.09] bg-[#1b2025] md:min-h-0`} aria-label="三维导演台">
           {rehearsal && <div className="absolute bottom-3 left-1/2 z-20 flex w-max max-w-[96%] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#12171b]/95 p-2 text-xs text-white/80 shadow-lg">
-            <span className="px-1">双人试排 · 采用后替换走位和机位</span>
+            <div role="group" aria-label="双人试排方案" className="flex gap-0.5 rounded-lg bg-black/40 p-1">
+              {['对话反打', '交错落座'].map((label, index) => <button type="button" key={label} aria-pressed={rehearsal.seated === (index === 1)}
+                className="rounded-md px-3 py-1.5 hover:text-white aria-pressed:bg-white/15 aria-pressed:text-white"
+                onClick={() => startRehearsal(index === 1)}>{label}</button>)}
+            </div>
+            <span className="px-1 text-white/65">采用后替换走位和机位</span>
             <button type="button" onClick={() => finishRehearsal(false)} className="rounded-lg px-3 py-2 hover:bg-white/10">保留原调度</button>
             <button type="button" onClick={() => finishRehearsal(true)} className="rounded-lg bg-teal-200 px-3 py-2 font-semibold text-slate-900 hover:bg-teal-100">采用双人调度</button>
           </div>}
@@ -673,14 +698,7 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
           {!rehearsal && <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden flex-col gap-1 text-[11px] text-white/70 xl:flex"><span className="rounded-md border border-cyan-200/20 bg-black/45 px-2 py-1">{state.partner ? '演员 A' : '人物轨迹'} · {state.actor.keyframes.length} 点</span>{state.partner && <span className="rounded-md border border-rose-200/20 bg-black/45 px-2 py-1">演员 B · {state.partner.keyframes.length} 点</span>}<span className="rounded-md border border-amber-200/20 bg-black/45 px-2 py-1">摄影机轨迹 · {state.camera.keyframes.length} 点</span></div>}
           {!rehearsal && <div className="absolute bottom-3 right-3 z-10 flex gap-1.5">
             {!state.partner && <button type="button" disabled={editingLocked} className="rounded-md border border-teal-200/35 bg-black/65 px-2.5 py-1.5 text-[11px] font-medium text-teal-100 transition hover:bg-black/80"
-              onClick={() => {
-                setRehearsal({ scene: dialogueRehearsal(saved), previousTime: timeSec })
-                setSelection(null)
-                setPlacementMode(null)
-                setBlockingNotice('')
-                setTimeSec(0)
-                setIsPlaying(true)
-              }}>双人试排</button>}
+              onClick={() => startRehearsal(false)}>双人试排</button>}
             {([...routes.map(item => item.track), 'camera'] as const).map(track => <button key={track} type="button" disabled={editingLocked}
               aria-pressed={placementMode === track} onClick={() => { setIsPlaying(false); setBlockingNotice(''); setPlacementMode(placementMode === track ? null : track) }}
               className="rounded-md border border-white/15 bg-black/55 px-2.5 py-1.5 text-[11px] font-medium text-white/85 transition hover:bg-black/75"
@@ -688,7 +706,14 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
               + {track === 'camera' ? '机位点' : !state.partner ? '人物点' : track === 'actor' ? '演员 A 点' : '演员 B 点'}</button>)}
           </div>}
           {(placementMode || blockingNotice) && <div role="status" className="pointer-events-none absolute left-1/2 top-14 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-md border border-white/15 bg-black/80 px-3 py-2 text-[11px] text-white">
-            {blockingNotice || '点击地面添加路径点 · 再次点击按钮退出打点'}</div>}
+            {typeof blockingNotice === 'string' ? blockingNotice || '点击地面添加路径点 · 再次点击按钮退出打点' : <>
+              {blockingNotice.message}
+              <button type="button" disabled={editingLocked} className="pointer-events-auto ml-2 rounded-md bg-teal-200 px-2 py-1.5 font-medium text-slate-900"
+                onClick={() => {
+                  const { id, track, timeSec, position } = blockingNotice
+                  if (onChange(patchActorKeyframe(state, id, { position, timeSec, headingDeg: 0, actionClipId: 'sit-down' }, track))) selectPoint(track, id, timeSec)
+                }}>改在 {blockingNotice.timeSec.toFixed(1)} 秒落座</button>
+            </>}</div>}
           {directorEventSource ? <Canvas eventSource={directorEventSource} frameloop={isRecording ? 'never' : 'demand'} shadows dpr={[1, 1.6]} camera={{ position: [4, 10, 14], fov: 38 }}>
             <color attach="background" args={['#22282e']} />
             <WhiteboxRoom room={state.room} cameraPath={cameraPoints} showGuides onPlacePoint={clickFloor} />
@@ -750,7 +775,7 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
                   onDelete={() => { if (selection) removePoint(selection.track) }}
                 />}
                 <div data-spatial-hint="true" className="rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-[11px] leading-5 text-white/58" aria-live="polite">
-                  {rehearsal ? '双人入场 → 过 A 拍 B 抬手 → 反打 A 点头。拖动时间尺查看，全程为本机试排。' : isDragging ? '拖动中 · 仅调整已选轨迹点的 X/Z 位置' : placementMode ? '点击导演台地面，按当前时间新增独立路径点' : '可添加任意数量的路径点；点选或拖动独立点位，在检查器精确编辑'}
+                  {rehearsal?.seated ? '两人错身走过，转身后依次落座。采用后可选中坐姿点切换座位。' : rehearsal ? '双人入场 → 过 A 拍 B 抬手 → 反打 A 点头。拖动时间尺查看，全程为本机试排。' : isDragging ? '拖动中 · 仅调整已选轨迹点的 X/Z 位置' : placementMode ? '点击导演台地面，按当前时间新增独立路径点' : '可添加任意数量的路径点；点选或拖动独立点位，在检查器精确编辑'}
                 </div>
                 <div hidden={isRecording || !!rehearsal}><SpatialDirectorAgent state={saved} previewActive={!!directorDraft} onPreview={setDirectorDraft} onApply={proposal => {
                   setDirectorDraft(null)

@@ -87,7 +87,7 @@ const Furniture = memo(function Furniture() {
         </group>
       ))}
       {[-1, 0, 1].map((s) => (
-        <group key={s} position={[s * 0.651, 0, 0]}>
+        <group key={s} position={[s * SOFA.cushionSpacing, 0, 0]}>
           <Block at={[0, seatHeight - 0.09, frontZ - z - 0.36]} size={[0.644, 0.18, 0.72]} color="#f2ede3" radius={0.06} />
           <Block at={[0, seatHeight + 0.266, -0.237]} size={[0.645, 0.55, 0.176]} color="#e4ded3" radius={0.082} tilt={-0.14} />
         </group>

@@ -14,7 +14,7 @@ export function normalizeRoomDimensions(room: Record<string, unknown>): RoomDime
 }
 
 // Keep the metre-scale acting area and furniture fixed when resizing the architectural shell.
-export const SOFA = { x: -2.75, z: -0.7, width: 2.6, seatHeight: 0.437, frontZ: -0.3 }
+export const SOFA = { x: -2.75, z: -0.7, width: 2.6, cushionSpacing: 0.651, seatHeight: 0.437, frontZ: -0.3 }
 export const TABLE = { x: 2.25, z: -1.35, radius: 1.08, topRadius: 0.72 }
 export const CHAIRS = [-1, 1].flatMap((x) => [-1, 1].map((z) => ({ x: TABLE.x + x * 0.82, z: TABLE.z + z * 0.82 })))
 
@@ -25,6 +25,8 @@ const FURNITURE_RECTS = [
   ...CHAIRS.map(({ x, z }) => ({ minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.45, maxZ: z + 0.45 })),
 ]
 export const ACTOR_SOFA_SEAT_POSITION = { x: SOFA.x, y: 0, z: 0.1 }
+
+export const SOFA_SEATS = [-1, 0, 1].map(side => ({ ...ACTOR_SOFA_SEAT_POSITION, x: SOFA.x + side * SOFA.cushionSpacing }))
 
 export function hasActorFurnitureCollision(position: Pick<SpatialVec3, 'x' | 'z'>): boolean {
   return FURNITURE_RECTS.some((rect) =>

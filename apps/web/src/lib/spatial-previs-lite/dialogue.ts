@@ -2,7 +2,8 @@ import { buildActorRoute, sampleActorRoute } from './actor-routing'
 import { sampleActorPerformance } from './actor-performance'
 import { applyCameraMove } from './camera-moves'
 import { patchActorKeyframe, patchCameraKeyframe, type ActorTrack } from './editing'
-import type { SpatialPrevisState } from './state'
+import { SOFA, SOFA_SEATS } from './room-layout'
+import { resizeSpatialPrevisDuration, type SpatialPrevisState } from './state'
 
 export function facePartner(state: SpatialPrevisState, track: ActorTrack, id: string) {
   const point = state[track]?.keyframes.find(key => key.id === id)
@@ -11,19 +12,6 @@ export function facePartner(state: SpatialPrevisState, track: ActorTrack, id: st
   const p = sampleActorRoute(buildActorRoute(other.keyframes), point.timeSec)
   const headingDeg = Math.atan2(p.x - point.position.x, p.z - point.position.z) * 180 / Math.PI
   return patchActorKeyframe(state, id, { manualHeading: true, headingDeg }, track)
-}
-
-// Keep the performers' floor space separate between marks as well as at their endpoints.
-export function firstOverlap(state: SpatialPrevisState): number | undefined {
-  if (!state.partner) return
-  const a = buildActorRoute(state.actor.keyframes)
-  const b = buildActorRoute(state.partner.keyframes)
-  for (let i = 0; i <= Math.ceil(state.durationSec * 24); i++) {
-    const time = Math.min(state.durationSec, i / 24)
-    const p = sampleActorRoute(a, time)
-    const q = sampleActorRoute(b, time)
-    if (Math.hypot(p.x - q.x, p.z - q.z) < 0.5) return time
-  }
 }
 
 export function setCameraCut(state: SpatialPrevisState, id: string, cut: boolean) {
@@ -99,4 +87,27 @@ export function dialogueRehearsal(state: SpatialPrevisState): SpatialPrevisState
     take = dialogueAngle(take, keyframes[index]!.id, view)
   }
   return take
+}
+
+// A passes behind B. Keep the turns separate from the short backward steps to the cushions.
+export function seatedRehearsal(state: SpatialPrevisState): SpatialPrevisState {
+  const left = SOFA_SEATS[0]!, right = SOFA_SEATS[2]!
+  const mark = (timeSec: number, x: number, z: number, headingDeg: number, actionClipId = 'idle') => ({
+    id: 'seat-' + timeSec, timeSec, position: { x, y: 0, z }, headingDeg, manualHeading: true, actionClipId,
+  })
+  const actor = { ...state.actor, keyframes: [
+    mark(0, -0.4, 0.95, -90), mark(3.5, left.x, 0.95, -90), mark(4.5, left.x, 0.95, 0),
+    mark(7.2, left.x, left.z, 0, 'sit-down'),
+  ] }
+  const partner = { id: actor.id === 'actor-2' ? 'actor-b' : 'actor-2', name: '演员 B', keyframes: [
+    mark(0, -3.8, 2.2, 90), mark(2.6, right.x, 2.2, 90), mark(3.6, right.x, 2.2, 180),
+    mark(5.2, right.x, 0.95, 180), mark(6.8, right.x, 0.95, 0), mark(9.5, right.x, right.z, 0, 'sit-down'),
+  ] }
+  const keyframes: SpatialPrevisState['camera']['keyframes'] = [
+    { id: 'seat-wide', timeSec: 0, position: { x: -1.2, y: 4.2, z: 6 }, target: { x: -2.15, y: 0.9, z: 1.22 }, focalLengthMm: 32, cutToNext: true },
+    { id: 'seat-pair', timeSec: 5.2, position: { x: -2.15, y: 1.4, z: 4.5 }, target: { x: SOFA.x, y: 0.9, z: 0.1 }, focalLengthMm: 30, cutToNext: true },
+    { id: 'seat-close', timeSec: 9.5, position: { x: -2.4, y: 1.15, z: 3 }, target: { x: SOFA.x, y: 0.96, z: -0.32 }, focalLengthMm: 47 },
+  ]
+  const scene = { ...state, actor, partner, camera: { ...state.camera, followActor: false, keyframes } }
+  return state.durationSec < 12 ? resizeSpatialPrevisDuration({ ...scene, durationSec: 12 }, state.durationSec) : scene
 }

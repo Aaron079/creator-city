@@ -100,3 +100,24 @@ test('warns about a hidden performer without confusing occlusion with physical c
   assert.match(inspectBlocking(twoActors(0, .8))[0]!.label, /演员 B.*遮挡.*演员 A/)
   assert.deepEqual(inspectBlocking(twoActors(.9, -1.5)), [])
 })
+
+test('review flags a rushed turn on the affected track and leaves a paced turn alone', () => {
+  const state = twoActors(0.8)
+  const start = { ...state.partner.keyframes[0]!, manualHeading: true, headingDeg: 0 }
+  const turn = (timeSec: number) => {
+    state.partner.keyframes = [start, { ...start, timeSec, headingDeg: 180, id: 'turn' }]
+    return inspectBlocking(state).filter(issue => issue.label.includes('转身'))
+  }
+  assert.match(turn(0.5)[0]!.label, /演员 B.*1.5/)
+  assert.deepEqual(turn(1.5), [])
+})
+
+test('automatic turns with a short stop are also flagged at the stop, not the following step', () => {
+  const state = createDefaultSpatialPrevis('pivot')
+  const [a, b, c] = state.actor.keyframes
+  const stop = { ...b!, position: { x: 0, y: 0, z: 1 }, timeSec: 4, actionClipId: 'idle' }
+  state.actor.keyframes = [a!, stop, { ...stop, id: 'return', timeSec: 4.5 }, { ...c!, position: a!.position }]
+  const warnings = inspectBlocking(state, 24).filter(i => i.label.includes('转身'))
+  assert.deepEqual(warnings.map(i => i.time), [4])
+  assert.match(warnings[0]!.label, /1.5/)
+})

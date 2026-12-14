@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { cameraVerticalFovDegrees } from './camera-framing'
-import { buildActorRoute } from './actor-routing'
+import { firstOverlap, buildActorRoute } from './actor-routing'
 import { applyCameraMove, cameraPathSegments, sampleFollowCameraFrame } from './camera-moves'
 import { createDefaultSpatialPrevis, normalizeSpatialPrevis, sampleTrack, type SpatialPrevisState } from './state'
-import { facePartner, dialogueAngle, firstOverlap, setCameraCut } from './dialogue'
+import { facePartner, dialogueAngle, setCameraCut } from './dialogue'
 
 function duet(): SpatialPrevisState {
   const state = createDefaultSpatialPrevis('rehearsal')
@@ -120,4 +120,97 @@ test('intentional shoulder framing passes 24 fps review and a reaction never sta
   const b = buildActorRoute(s.partner!.keyframes)
   assert.equal(sampleActorPerformance(b, 3.9).action, 'idle')
   assert.equal(sampleActorPerformance(b, 6).action, 'idle')
+})
+
+test('the second performer can take a free cushion without moving the seated performer or camera', async () => {
+  const { patchActorKeyframe } = await import('./editing')
+  const state = duet()
+  state.actor.keyframes.forEach(k => { k.position = { x: -2.75, y: 0, z: 1.5 } })
+  state.partner!.keyframes.forEach(k => { k.position = { x: -1.5, y: 0, z: 1.5 } })
+  const a = patchActorKeyframe(state, 'actor-1-mid', { actionClipId: 'sit-down' })
+  const b = patchActorKeyframe(a, 'actor-1-mid', { actionClipId: 'sit-down' }, 'partner')
+  assert.equal(firstOverlap(b), undefined)
+  assert.equal(b.actor, a.actor)
+  assert.equal(b.camera, a.camera)
+  assert.ok(b.partner!.keyframes[1]!.position.x > a.actor.keyframes[1]!.position.x + 0.6)
+  assert.deepEqual(normalizeSpatialPrevis(b, state.projectId).partner?.keyframes[1]?.position, b.partner!.keyframes[1]!.position)
+})
+
+test('actors pass on different lanes, turn, and sit on separate cushions in a disposable take', async () => {
+  const { seatedRehearsal } = await import('./dialogue')
+  const { sampleActorPerformance } = await import('./actor-performance')
+  const { sampleActorRoute } = await import('./actor-routing')
+  const { isActorSeatPosition } = await import('./room-layout')
+  const source = createDefaultSpatialPrevis('p')
+  for (const durationSec of [12, 20, 30]) {
+    const before = structuredClone(source)
+    const take = seatedRehearsal({ ...source, durationSec })
+    assert.deepEqual(source, before)
+    assert.equal(firstOverlap(take), undefined)
+    const a = buildActorRoute(take.actor.keyframes)
+    const b = buildActorRoute(take.partner!.keyframes)
+    assert.ok(sampleActorRoute(a, 0).x > sampleActorRoute(b, 0).x)
+    assert.ok(sampleActorRoute(a, durationSec).x < sampleActorRoute(b, durationSec).x)
+    for (const route of [a,b]) {
+      const end = sampleActorPerformance(route, durationSec)
+      assert.equal(end.action, 'sit-down')
+      assert.ok(isActorSeatPosition(end.frame.position))
+      assert.equal(end.frame.headingDeg, 0)
+    }
+    for (let i = 0; i <= 24 * durationSec; i++) {
+      const p = sampleActorRoute(a, i/24), q = sampleActorRoute(b, i/24)
+      assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 0.9)
+    }
+  }
+})
+
+test('backing straight into the seat reverses the foot cycle while keeping the chest forward', async () => {
+  const { sampleActorPerformance } = await import('./actor-performance')
+  const { sampleActorPose } = await import('./actor-motion')
+  const frame = { ...duet().actor.keyframes[0]!, manualHeading: true, headingDeg: 0 }
+  const route = buildActorRoute([
+    { ...frame, position: { x: -2.75, y: 0, z: 0.9 } },
+    { ...frame, id: 'end', timeSec: 3, actionClipId: 'sit-down', position: { x: -2.75, y: 0, z: 0.1 } },
+  ])
+  const shot = sampleActorPerformance(route, 0.8)
+  assert.equal(shot.frame.headingDeg, 0)
+  assert.equal(shot.action, 'walk-cycle')
+  const reversed = sampleActorPose('walk-cycle', 1, 0.75, 0.8).joints['foot.L']!
+  assert.ok(shot.pose.joints['foot.L']!.every((angle, i) => Math.abs(angle - reversed[i]!) < 1e-8))
+})
+
+test('two default tracks converge in the aisle, so suggest a timed seat without committing or reordering points', async () => {
+  const { patchActorKeyframe, suggestSeatTiming } = await import('./editing')
+  const { withPartner } = await import('./supporting-actor')
+  const state = withPartner(createDefaultSpatialPrevis('p'))
+  const first = patchActorKeyframe(state, 'actor-1-mid', { actionClipId: 'sit-down' })
+  const id = first.partner!.keyframes[1]!.id
+  const before = structuredClone(first)
+  assert.ok(firstOverlap(patchActorKeyframe(first, id, { actionClipId: 'sit-down' }, 'partner')) !== undefined)
+  const suggestion = suggestSeatTiming(first, 'partner', id)!
+  assert.deepEqual(first, before)
+  assert.ok(suggestion.timeSec > 6 && suggestion.timeSec <= 8)
+  const next = patchActorKeyframe(first, id, { ...suggestion, actionClipId: 'sit-down' }, 'partner')
+  assert.equal(firstOverlap(next), undefined)
+  assert.equal(next.partner!.keyframes[1]!.id, id)
+  assert.equal(next.actor, first.actor)
+  assert.equal(next.camera, first.camera)
+  assert.equal(suggestSeatTiming(first, 'partner', first.partner!.keyframes[0]!.id), undefined)
+})
+
+test('the seat approach leaves floor below the pivot foot and the trial fits shorter saved timelines', async () => {
+  const { seatedRehearsal } = await import('./dialogue')
+  const source = createDefaultSpatialPrevis('p')
+  const take = seatedRehearsal(source)
+  const k = take.camera.keyframes[1]!
+  const lens = new PerspectiveCamera(cameraVerticalFovDegrees(k.focalLengthMm, 16 / 9), 16 / 9, .01, 100)
+  lens.position.copy(k.position)
+  lens.lookAt(k.target.x, k.target.y, k.target.z)
+  lens.updateMatrixWorld()
+  const foot = new Vector3(-2.1, 0, 1.2).project(lens)
+  assert.ok(foot.y > -0.94, 'leave a three percent margin below the turning foot')
+  const brief = seatedRehearsal({ ...source, durationSec: 5 })
+  for (const track of [brief.actor, brief.partner!, brief.camera]) {
+    assert.ok(track.keyframes.every(mark => mark.timeSec <= 5))
+  }
 })

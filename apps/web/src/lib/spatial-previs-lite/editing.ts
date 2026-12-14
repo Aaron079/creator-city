@@ -1,5 +1,6 @@
-import { sampleTrack, type SpatialActorKeyframe, type SpatialCameraKeyframe, type SpatialPrevisState } from './state'
-import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition, resolveActorPosition } from './room-layout'
+import { sampleTrack, type SpatialActorKeyframe, type SpatialCameraKeyframe, type SpatialPrevisState, type SpatialVec3 } from './state'
+import { firstOverlap } from './actor-routing'
+import { ACTOR_SOFA_SEAT_POSITION, SOFA_SEATS, isActorSeatPosition, resolveActorPosition } from './room-layout'
 
 export type ActorTrack = 'actor' | 'partner'
 
@@ -67,13 +68,39 @@ export function patchActorKeyframe(
       : leavingSeat ? resolveActorPosition({ ...position, z: 0.9 }) : patch.position ? resolveActorPosition(position) : current.position,
     timeSec: patch.timeSec === undefined ? current.timeSec : clampTime(state, patch.timeSec),
   }
-  return {
+  const apply = (seat: SpatialVec3) => ({
     ...state,
     [track]: {
       ...actor,
-      keyframes: frames.map((frame, frameIndex) => frameIndex === index ? updated : frame)
+      keyframes: frames.map((frame, frameIndex) => frameIndex === index ? { ...updated, position: seat } : frame)
         .sort((left, right) => left.timeSec - right.timeSec),
     },
+  })
+  const result = apply(updated.position)
+  // Only auto-place on entry. Never move a manually selected seat or the other performer.
+  if (state.partner && actionClipId === 'sit-down' && current.actionClipId !== 'sit-down' &&
+      !isActorSeatPosition(position) && firstOverlap(result) !== undefined) {
+    const sides = SOFA_SEATS.filter(p => p.x !== ACTOR_SOFA_SEAT_POSITION.x)
+    for (const seat of sides.sort((a, b) => Math.abs(a.x - position.x) - Math.abs(b.x - position.x))) {
+      const candidate = apply(seat)
+      if (firstOverlap(candidate) === undefined) return candidate
+    }
+  }
+  return result
+}
+
+// An occupied aisle can be clear half a second later. Keep the suggestion
+// inside the adjacent marks, with enough time left to lower and rise again.
+export function suggestSeatTiming(state: SpatialPrevisState, track: ActorTrack, id: string) {
+  const frames = getActor(state, track).keyframes
+  const index = findFrameIndex(frames, id)
+  const previous = frames[index - 1], next = frames[index + 1]
+  if (!previous || !next || !state.partner) return
+  for (const offset of [0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2]) {
+    const timeSec = frames[index]!.timeSec + offset
+    if (timeSec < previous.timeSec + 2.5 || timeSec > next.timeSec - 2.5) continue
+    const candidate = patchActorKeyframe(state, id, { actionClipId: 'sit-down', timeSec, headingDeg: 0 }, track)
+    if (firstOverlap(candidate) === undefined) return { timeSec, position: candidate[track]!.keyframes[index]!.position }
   }
 }
 
