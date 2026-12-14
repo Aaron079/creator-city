@@ -44,6 +44,7 @@ function vec(value: SpatialVec3): [number, number, number] {
 type Performance = ReturnType<typeof sampleActorPerformance>
 
 function Character({ frame, pose, action }: Performance) {
+  const invalidate = useThree(root => root.invalidate)
   const source = useGLTF('/assets/spatial-previs/adult-male-rigged.glb')
   const rig = useMemo(() => {
     const model = cloneSkeleton(source.scene)
@@ -78,12 +79,15 @@ function Character({ frame, pose, action }: Performance) {
     rig.model.parent?.updateMatrixWorld(true)
     const contact = rig.ground?.() ?? 0
     rig.model.position.y = (action === 'takeoff' ? pose.rootLift : 0) + 0.001 - contact
-  }, [rig, pose, action])
+    // Imperative skeleton changes do not schedule a frame on a demand canvas.
+    invalidate()
+  }, [rig, pose, action, invalidate])
   return <group position={vec(frame.position)} rotation={[0, frame.headingDeg * (Math.PI / 180), 0]}><primitive object={rig.model} /></group>
 }
 
 function CameraPreviewRig({ position, target, focalLengthMm, onRendered }: { onRendered: (canvas: HTMLCanvasElement) => void; position: SpatialVec3; target: SpatialVec3; focalLengthMm: number }) {
-  const { camera, size } = useThree()
+  const { camera, size, invalidate } = useThree()
+  useLayoutEffect(() => { invalidate() }, [invalidate, position, target, focalLengthMm])
   useFrame(({ gl, scene }) => {
     camera.position.set(position.x, position.y, position.z)
     camera.lookAt(target.x, target.y, target.z)
