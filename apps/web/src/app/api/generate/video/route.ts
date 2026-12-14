@@ -5,6 +5,8 @@ import type { GenerateRequest } from '@/lib/providers/types'
 import { setupBilling, finalizeBilling } from '@/lib/credits/billing-middleware'
 import { buildProviderManagementStatus } from '@/lib/provider-management'
 import { getCurrentUser } from '@/lib/auth/current-user'
+import { isVideoReferenceAssetId, supportsVideoReference } from '@/lib/generation/video-reference'
+import { resolveAssetUrl } from '@/lib/assets/storage-adapter'
 import { db } from '@/lib/db'
 import { persistGeneratedMedia, type PersistGeneratedMediaResult } from '@/lib/assets/persist-generated-media'
 import { analyzeAssetIntelligence } from '@/lib/asset-intelligence'
@@ -18,6 +20,7 @@ type VideoGenerateBody = Partial<GenerateRequest> & {
   workflowId?: string
   model?: string
   imageUrl?: string
+  referenceVideoAssetId?: string
   duration?: number
   aspectRatio?: string
   resolution?: string
@@ -57,6 +60,32 @@ function providerNotConfiguredResponse(providerId: string, missingEnv: string[] 
 function firstImageInput(body: VideoGenerateBody) {
   return stringParam(body.imageUrl)
     ?? stringParam(body.inputAssets?.find((asset) => asset.type === 'image' && asset.url)?.url)
+}
+
+async function signedVideoReference(id: string, projectId: string, ownerId: string) {
+  const asset = await db.asset.findFirst({
+    where: {
+      id, projectId, ownerId, project: { ownerId },
+      status: 'READY', type: 'VIDEO', source: 'uploaded', mimeType: 'video/mp4',
+      sizeBytes: { gt: 0, lte: 20 * 1024 * 1024 },
+      storageKey: { startsWith: `assets/${ownerId}/` },
+      storageProvider: { in: ['aliyun-oss', 'supabase'] },
+    },
+    select: { storageKey: true, storageProvider: true, bucket: true },
+  })
+  if (!asset) return null
+  // The storage adapter can fall back to a public URL on signing failure.
+  const resolved = await resolveAssetUrl(asset)
+  if (resolved.source !== 'storageKey' || !resolved.url) return null
+  const url = new URL(resolved.url)
+  // ali-oss signs the same path and query for HTTP and HTTPS, and defaults to HTTP.
+  if (url.protocol === 'http:' && asset.storageProvider === 'aliyun-oss' && asset.bucket
+    && url.hostname.startsWith(asset.bucket + '.oss-') && url.hostname.endsWith('.aliyuncs.com')
+    && !url.port && url.searchParams.get('Signature')) {
+    url.protocol = 'https:'
+  }
+  if (url.protocol !== 'https:' || !url.search || url.username || url.password || url.hash) return null
+  return { referenceVideoAssetId: id, referenceVideoUrl: url.href }
 }
 
 function failedMediaPersistence(result: Extract<PersistGeneratedMediaResult, { ok: false }>) {
@@ -561,6 +590,33 @@ export async function POST(request: NextRequest) {
   }
 
   const requestModel = providerRow?.model ?? providerId
+  const cnBaseUrl = process.env.CREATOR_CN_API_BASE_URL?.trim().replace(/\/+$/, '') ?? ''
+  const cnSecret = process.env.CREATOR_EXECUTOR_SHARED_SECRET ?? ''
+  let reference: Awaited<ReturnType<typeof signedVideoReference>> = null
+  const rejectReference = (errorMessage: string, statusCode = 400) => videoErrorResponse({
+    providerId, errorCode: 'video_reference_unavailable', errorMessage, statusCode, requestId: routeRequestId,
+  })
+
+  const videoUrlFields = ['referenceVideoUrl', 'reference_video_url', 'videoUrl', 'video_url']
+  if (videoUrlFields.some(key => Object.hasOwn(body ?? {}, key) || body?.params?.[key] !== undefined)
+    || body.params?.referenceVideoAssetId !== undefined
+    || body.inputAssets?.some(asset => asset.type === 'video')) {
+    return rejectReference('请使用当前项目中已保存的白模参考视频，不能直接提交视频链接。')
+  }
+  if ('referenceVideoAssetId' in body) {
+    if (!isVideoReferenceAssetId(body.referenceVideoAssetId)
+      || !supportsVideoReference(providerId, requestModel) || (body.model !== undefined && body.model !== requestModel)
+      || body.duration !== 5 || body.aspectRatio !== '16:9' || imageUrl || body.params?.imageUrl || body.inputAssets?.length
+      || (body.resolution !== undefined && !normalizeSeedanceRouteResolution(body.resolution))) {
+      return rejectReference('白模参考仅支持指定的 Seedance 2.0 模型、5 秒、16:9，不能同时添加首帧。')
+    }
+    if (!cnBaseUrl.startsWith('https://') || !cnSecret.trim()) {
+      return rejectReference('白模视频执行器未配置，未发起生成。', 503)
+    }
+    // prepareGenerationContext writes to the canvas. Resolve all reference checks first.
+    reference = await signedVideoReference(body.referenceVideoAssetId, projectId, currentUser.id).catch(() => null)
+    if (!reference) return rejectReference('当前项目的白模参考视频不可用或无权访问，请重新绑定。', 403)
+  }
   const generationContext = await prepareGenerationContext({
     userId: currentUser.id,
     projectId,
@@ -692,6 +748,7 @@ export async function POST(request: NextRequest) {
         prompt: prompt,
         input: {
           prompt,
+          ...(reference ? { referenceVideoAssetId: reference.referenceVideoAssetId } : {}),
           imageUrl: imageUrl ?? null,
           model: providerRow.model,
           duration,
@@ -724,9 +781,6 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // Fire-and-forget to cn-executor — do NOT await
-    const cnBaseUrl = process.env.CREATOR_CN_API_BASE_URL?.trim().replace(/\/+$/, '') ?? ''
-    const cnSecret = process.env.CREATOR_EXECUTOR_SHARED_SECRET ?? ''
     if (!cnBaseUrl) {
       const output = {
         errorCode: 'executor_trigger_failed',
@@ -768,20 +822,21 @@ export async function POST(request: NextRequest) {
       })
     }
     // Await the trigger — bare fetch() without await is dropped when Vercel terminates the function.
-    // Video generation takes 60-180s, so we only wait 12s for TCP delivery confirmation.
-    // On timeout: request was delivered and cn-executor is processing — return queued.
+    // A timeout does not confirm delivery. Keep polling this job without resubmitting it.
     // On network error: cn-executor unreachable — mark FAILED and return error.
     let videoTriggerResponse: Response | null = null
     let videoTriggerError: unknown = null
     try {
-      videoTriggerResponse = await fetch(`${cnBaseUrl}/api/jobs/run-video`, {
+      const endpoint = reference ? '/api/jobs/run-video-reference' : '/api/jobs/run-video'
+      videoTriggerResponse = await fetch(`${cnBaseUrl}${endpoint}`, {
         method: 'POST',
+        ...(reference ? { redirect: 'error' as const } : {}),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${cnSecret}`,
           'x-creator-executor-secret': cnSecret,
         },
-        body: JSON.stringify({ generationJobId: generationJob.id }),
+        body: JSON.stringify({ generationJobId: generationJob.id, ...reference }),
         signal: AbortSignal.timeout(45_000),
       })
     } catch (err) {
@@ -792,7 +847,8 @@ export async function POST(request: NextRequest) {
 
     if (videoTriggerError && !videoTriggerTimedOut) {
       // Network failure — cn-executor unreachable
-      const errMsg = videoTriggerError instanceof Error ? videoTriggerError.message : String(videoTriggerError)
+      const errMsg = reference ? '白模视频执行器连接失败' :
+        videoTriggerError instanceof Error ? videoTriggerError.message : String(videoTriggerError)
       const failOutput = {
         errorCode: 'executor_trigger_failed',
         errorStage: 'executor_dispatch',
@@ -868,7 +924,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (videoTriggerTimedOut) {
-      console.log('[api/generate/video] cn-executor trigger timed out after 12s — job delivered, Aliyun FC processing', { generationJobId: generationJob.id })
+      console.log('[api/generate/video] cn-executor trigger timed out, awaiting status', { generationJobId: generationJob.id })
     } else if (videoTriggerResponse?.ok) {
       console.log('[api/generate/video] cn-executor trigger acknowledged', { generationJobId: generationJob.id, status: videoTriggerResponse.status })
     }
@@ -889,8 +945,8 @@ export async function POST(request: NextRequest) {
       jobId: generationJob.id,
       submittedAt,
       submittedInput,
-      ...(videoTriggerTimedOut ? { executorTriggerStatus: 'executor_trigger_timeout', executorTriggerNote: 'Trigger request timed out after 12s — job delivered to Aliyun FC.' } : {}),
-      message: videoTriggerTimedOut ? '视频生成任务已提交，等待 cn-executor 处理（触发超时但任务已送达）' : '视频生成任务已提交，正在处理中',
+      ...(videoTriggerTimedOut ? { executorTriggerStatus: 'executor_trigger_timeout', executorTriggerNote: 'Executor acknowledgement timed out. Check the job status before retrying.' } : {}),
+      message: videoTriggerTimedOut ? '任务已创建，执行器尚未确认接收，请等待状态更新，勿重复提交。' : '视频生成任务已提交，正在处理中',
     }, { status: 200 })
   }
 

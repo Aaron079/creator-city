@@ -11,6 +11,19 @@ export function getSpatialPreviewVideoFormat(isTypeSupported: (mimeType: string)
   return VIDEO_FORMATS.find((format) => isTypeSupported(format.mimeType)) ?? null
 }
 
+// Output timestamps always begin at zero. Sample from the requested point on
+// the original timeline, repeating its last visible frame for a short tail.
+export function previewFrameRange(durationSec: number, shotStartSec?: number) {
+  const fps = SPATIAL_PREVIEW_VIDEO.framesPerSecond
+  const first = (shotStartSec ?? 0) * fps
+  const total = Math.ceil(durationSec * fps)
+  if (!Number.isFinite(first) || first < 0 || first >= total) throw new RangeError('请选择预演范围内的片段。')
+  return {
+    frameCount: shotStartSec === undefined ? total : 5 * fps,
+    timeAt: (index: number) => Math.min(first + index, total - 1) / fps,
+  }
+}
+
 export function previewFrameTiming(index: number) {
   const us = (frame: number) => Math.round(frame * 1_000_000 / SPATIAL_PREVIEW_VIDEO.framesPerSecond)
   const timestamp = us(index)

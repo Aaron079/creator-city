@@ -152,6 +152,7 @@ function findStatus(value: unknown): 'running' | 'done' | 'error' | null {
 export type SeedanceSubmitInput = {
   prompt: string
   imageUrl?: string | null
+  referenceVideoUrl?: string
   model?: string
   duration?: number
   aspectRatio?: string
@@ -182,6 +183,9 @@ export async function submitSeedanceTask(input: SeedanceSubmitInput): Promise<Se
   if (!input.prompt.trim()) {
     return { success: false, errorCode: 'missing_generation_input', message: 'Seedance prompt is empty.', endpoint }
   }
+  if (input.referenceVideoUrl && !/^https:\/\//i.test(endpoint)) {
+    return { success: false, errorCode: 'provider_invalid_parameter', message: 'Reference video submission requires HTTPS.' }
+  }
 
   const ratio = normalizeSeedanceRatio(input.aspectRatio)
   const duration = normalizeSeedanceDuration(input.duration)
@@ -190,6 +194,9 @@ export async function submitSeedanceTask(input: SeedanceSubmitInput): Promise<Se
 
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: input.prompt.trim() }]
   if (input.imageUrl) content.push({ type: 'image_url', image_url: { url: input.imageUrl } })
+  if (input.referenceVideoUrl) {
+    content.push({ type: 'video_url', video_url: { url: input.referenceVideoUrl }, role: 'reference_video' })
+  }
 
   const body: Record<string, unknown> = { model, content, ratio, duration }
   if (resolution) body.resolution = resolution
@@ -198,6 +205,7 @@ export async function submitSeedanceTask(input: SeedanceSubmitInput): Promise<Se
     model, endpoint, ratio, duration,
     resolution: resolution ?? null,
     hasImageUrl: Boolean(input.imageUrl),
+    ...(input.referenceVideoUrl ? { hasReferenceVideo: true } : {}),
     promptChars: input.prompt.trim().length,
   }
 
@@ -207,12 +215,13 @@ export async function submitSeedanceTask(input: SeedanceSubmitInput): Promise<Se
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      ...(input.referenceVideoUrl ? { redirect: 'error' } : {}),
       signal: AbortSignal.timeout(60_000),
     })
   } catch (err) {
     return {
       success: false, errorCode: 'provider_fetch_failed',
-      message: `Seedance task submit failed: ${err instanceof Error ? err.message : String(err)}`,
+      message: input.referenceVideoUrl ? 'Seedance reference submission failed.' : `Seedance task submit failed: ${err instanceof Error ? err.message : String(err)}`,
       endpoint, submittedInput,
     }
   }
@@ -231,13 +240,13 @@ export async function submitSeedanceTask(input: SeedanceSubmitInput): Promise<Se
     const errObj = errData.error && typeof errData.error === 'object' ? errData.error as Record<string, unknown> : errData
     const errMsg = typeof errObj.message === 'string' ? errObj.message : `HTTP ${response.status}`
     return {
-      success: false, errorCode: 'SEEDANCE_TASK_CREATE_FAILED', message: errMsg,
+      success: false, errorCode: 'SEEDANCE_TASK_CREATE_FAILED', message: input.referenceVideoUrl ? `Seedance HTTP ${response.status}` : errMsg,
       upstreamStatus: response.status, endpoint, submittedInput,
     }
   }
 
   const taskId = findTaskId(data)
-  if (!taskId) {
+  if (!taskId || (input.referenceVideoUrl && !/^[a-z0-9_-]+$/i.test(taskId))) {
     return {
       success: false, errorCode: 'provider_no_task_id',
       message: 'Seedance did not return a task ID.',
@@ -253,7 +262,7 @@ export async function submitSeedanceTask(input: SeedanceSubmitInput): Promise<Se
   return { success: true, taskId, model, endpoint, submittedInput }
 }
 
-export async function pollSeedanceTask(taskId: string, _pollIndex?: number): Promise<SeedancePollResult> {
+export async function pollSeedanceTask(taskId: string, _pollIndex?: number, referenceVideoUrl?: string): Promise<SeedancePollResult> {
   const apiKey = process.env.VOLCENGINE_ARK_API_KEY?.trim()
   const baseUrl = (process.env.VOLCENGINE_ARK_BASE_URL || VOLCENGINE_ARK_DEFAULT_BASE_URL).replace(/\/+$/, '')
   const endpoint = seedanceTaskStatusEndpoint(baseUrl, taskId)
@@ -272,13 +281,29 @@ export async function pollSeedanceTask(taskId: string, _pollIndex?: number): Pro
   } catch (err) {
     return {
       success: false, taskId, errorCode: 'provider_fetch_failed',
-      message: `Seedance status fetch failed: ${err instanceof Error ? err.message : String(err)}`,
+      message: referenceVideoUrl ? 'Seedance reference status fetch failed.' : `Seedance status fetch failed: ${err instanceof Error ? err.message : String(err)}`,
     }
   }
 
   let data: unknown
   try { data = await response.json() } catch {
     return { success: false, taskId, errorCode: 'provider_invalid_response', message: `HTTP ${response.status} non-JSON` }
+  }
+
+  if (referenceVideoUrl) {
+    // A status response can echo the signed input. Only accept the completed output field.
+    const result = data as { status?: string; content?: { video_url?: string } } | null
+    const status = normalizeTaskStatus(result?.status)
+    if (!response.ok || status === 'error') {
+      return { success: false, taskId, errorCode: 'SEEDANCE_TASK_FAILED', message: 'Seedance reference task failed.' }
+    }
+    if (status === 'running') return { success: true, status, taskId }
+    const videoUrl = result?.content?.video_url
+    if (status !== 'done' || typeof videoUrl !== 'string' || !/^https:\/\//i.test(videoUrl)
+      || videoUrl.split('?')[0] === referenceVideoUrl.split('?')[0]) {
+      return { success: false, taskId, errorCode: 'provider_no_download_url', message: 'Missing generated video.' }
+    }
+    return { success: true, status, taskId, videoUrl }
   }
 
   if (_pollIndex === undefined || _pollIndex === 0 || _pollIndex % 10 === 0) {
@@ -316,14 +341,14 @@ export async function pollSeedanceTask(taskId: string, _pollIndex?: number): Pro
 
 export async function pollSeedanceTaskUntilDone(
   taskId: string,
-  opts: { maxPolls?: number; intervalMs?: number } = {},
+  opts: { maxPolls?: number; intervalMs?: number; referenceVideoUrl?: string } = {},
 ): Promise<SeedancePollResult> {
   const maxPolls = opts.maxPolls ?? 96        // 96 × 5s = 8 min
   const intervalMs = opts.intervalMs ?? 5_000
   let polls = 0
   while (polls < maxPolls) {
     await new Promise((r) => setTimeout(r, intervalMs))
-    const result = await pollSeedanceTask(taskId, polls)
+    const result = await pollSeedanceTask(taskId, polls, opts.referenceVideoUrl)
     polls += 1
     if (!result.success) return result
     if (result.status === 'done') return result

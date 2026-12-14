@@ -295,7 +295,17 @@ async function updateCanvasNodeForVideo(args: {
   }
 }
 
-export async function handleRunVideoJob(req: IncomingMessage, res: ServerResponse): Promise<void> {
+type VideoReference = { assetId: string; url: string }
+
+function isSignedHttpsUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value)) return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && !!url.search && !url.hash && !url.username && !url.password
+  } catch { return false }
+}
+
+export async function handleRunVideoJob(req: IncomingMessage, res: ServerResponse, referenceRoute = false): Promise<void> {
   if (!isAuthorized(req)) {
     jsonUnauthorized(res)
     return
@@ -310,9 +320,26 @@ export async function handleRunVideoJob(req: IncomingMessage, res: ServerRespons
     return
   }
 
-  const generationJobId = typeof body.generationJobId === 'string' ? body.generationJobId.trim() : ''
+  const generationJobId = typeof body?.generationJobId === 'string' ? body.generationJobId.trim() : ''
   if (!generationJobId) {
     jsonError(res, { errorCode: 'invalid_request', message: 'generationJobId is required.' }, 400)
+    return
+  }
+
+  let reference: VideoReference | undefined
+  if (referenceRoute) {
+    if (process.env.GENERATION_DISABLED === 'true') {
+      jsonError(res, { errorCode: 'GENERATION_DISABLED', message: 'Generation is disabled.' }, 403)
+      return
+    }
+    const { referenceVideoAssetId, referenceVideoUrl } = body
+    if (typeof referenceVideoAssetId !== 'string' || !referenceVideoAssetId.trim() || !isSignedHttpsUrl(referenceVideoUrl) || body.imageUrl != null) {
+      jsonError(res, { errorCode: 'invalid_reference', message: 'A signed reference video and asset ID are required.' }, 400)
+      return
+    }
+    reference = { assetId: referenceVideoAssetId, url: referenceVideoUrl }
+  } else if ('referenceVideoAssetId' in body || 'referenceVideoUrl' in body) {
+    jsonError(res, { errorCode: 'reference_route_required', message: 'Use the reference video endpoint.' }, 400)
     return
   }
 
@@ -320,8 +347,20 @@ export async function handleRunVideoJob(req: IncomingMessage, res: ServerRespons
   // Caller (Vercel) uses fire-and-forget with an 8s timeout; the HTTP response
   // may not be received by Vercel, but the job runs to completion on FC.
   try {
-    await runVideoJob(generationJobId)
+    const result = await runVideoJob(generationJobId, reference)
+    if (result === 'skipped') {
+      jsonOk(res, { success: true, skipped: true, generationJobId })
+      return
+    }
+    if (result) {
+      jsonError(res, { errorCode: result, message: 'Cannot dispatch this video reference.' }, 400)
+      return
+    }
   } catch (err) {
+    if (reference) {
+      jsonError(res, { errorCode: 'reference_dispatch_failed', message: 'Video reference dispatch failed.' }, 500)
+      return
+    }
     console.error('[cn-executor][videoJobRunner] unhandled error in runVideoJob', {
       generationJobId,
       error: err instanceof Error ? err.message : String(err),
@@ -336,7 +375,7 @@ export async function handleRunVideoJob(req: IncomingMessage, res: ServerRespons
   }
 }
 
-async function runVideoJob(generationJobId: string): Promise<void> {
+async function runVideoJob(generationJobId: string, reference?: VideoReference): Promise<void | string> {
   // hasByokCredential is always false — Video BYOK is not enabled.
   // This field documents the guard and will be set dynamically when BYOK ships.
   safeLogVideoJob('starting job', { generationJobId, hasByokCredential: false })
@@ -345,6 +384,7 @@ async function runVideoJob(generationJobId: string): Promise<void> {
   try {
     job = await fetchJob(generationJobId)
   } catch (err) {
+    if (reference) throw err
     console.error('[cn-executor][videoJobRunner] failed to fetch job from DB', {
       generationJobId, error: err instanceof Error ? err.message : String(err),
     })
@@ -352,10 +392,20 @@ async function runVideoJob(generationJobId: string): Promise<void> {
   }
 
   if (!job) {
+    if (reference) return 'missing_reference_job'
     console.error('[cn-executor][videoJobRunner] job not found', { generationJobId })
     return
   }
 
+  const input = job.input ?? {}
+  if ('referenceVideoUrl' in input || (!reference && 'referenceVideoAssetId' in input)) return 'reference_route_mismatch'
+  if (reference && (input.referenceVideoAssetId !== reference.assetId || job.providerId !== 'volcengine-seedance-video'
+    || (input.providerRegion != null && input.providerRegion !== 'cn')
+    || input.duration !== 5 || input.aspectRatio !== '16:9' || input.imageUrl != null
+    || (input.model !== 'doubao-seedance-2-0-260128' && input.model !== 'doubao-seedance-2-0-fast-260128'))) {
+    return 'invalid_reference_job'
+  }
+  if (reference && job.status !== 'QUEUED') return 'skipped'
   if (job.status === 'SUCCEEDED' || job.status === 'FAILED' || job.status === 'CANCELED') {
     console.warn('[cn-executor][videoJobRunner] job already in terminal state, skipping', {
       generationJobId, status: job.status,
@@ -364,7 +414,6 @@ async function runVideoJob(generationJobId: string): Promise<void> {
   }
 
   // Region isolation: cn-executor must only execute cn providers.
-  const input = job.input ?? {}
   const jobProviderRegion = typeof input.providerRegion === 'string' ? input.providerRegion : null
   if (jobProviderRegion === 'global' || (!jobProviderRegion && !CN_PROVIDER_IDS.has(job.providerId))) {
     const errMsg = `cn-executor received a video job for non-cn provider [${job.providerId}] (providerRegion=${jobProviderRegion ?? 'unknown'}). This is a routing error.`
@@ -391,21 +440,34 @@ async function runVideoJob(generationJobId: string): Promise<void> {
       : null
   )
 
-  try {
-    await markJobProcessing(generationJobId, {
-      ...input,
-      processingStartedAt: new Date().toISOString(),
-    })
-  } catch (err) {
-    console.warn('[cn-executor][videoJobRunner] failed to mark job PROCESSING', {
-      generationJobId, error: err instanceof Error ? err.message : String(err),
-    })
+  if (reference) {
+    // Only the winner of the atomic claim can incur a charge. Never persist the signed URL.
+    const claimed = await query(
+      `UPDATE "GenerationJob" SET status = 'PROCESSING', "updatedAt" = NOW()
+       WHERE id = $1 AND status = 'QUEUED' AND "providerJobId" IS NULL
+         AND "nodeType" = 'video' AND "providerId" = $2 AND input = $3::jsonb
+       RETURNING id`,
+      [generationJobId, job.providerId, JSON.stringify(input)],
+    )
+    if (!claimed.length) return 'skipped'
+  } else {
+    try {
+      await markJobProcessing(generationJobId, {
+        ...input,
+        processingStartedAt: new Date().toISOString(),
+      })
+    } catch (err) {
+      console.warn('[cn-executor][videoJobRunner] failed to mark job PROCESSING', {
+        generationJobId, error: err instanceof Error ? err.message : String(err),
+      })
+    }
   }
 
   // Step 1: submit task to Volcengine Seedance
   const submitResult = await submitSeedanceTask({
     prompt: job.prompt,
     imageUrl,
+    referenceVideoUrl: reference?.url,
     model,
     duration,
     aspectRatio,
@@ -442,7 +504,7 @@ async function runVideoJob(generationJobId: string): Promise<void> {
   await storeProviderTaskId(generationJobId, taskId)
 
   // Step 2: poll until done
-  const pollResult = await pollSeedanceTaskUntilDone(taskId)
+  const pollResult = await pollSeedanceTaskUntilDone(taskId, { referenceVideoUrl: reference?.url })
 
   if (!pollResult.success || pollResult.status !== 'done') {
     const errCode = !pollResult.success ? pollResult.errorCode : 'poll_timeout'

@@ -27,6 +27,7 @@ export type VideoModeInfo =
   | { mode: 'image-to-video'; thumbnailUrl?: string; sourceNodeTitle?: string }
   | { mode: 'text-to-video' }
   | { mode: 'image-missing'; sourceNodeTitle?: string }
+  | { mode: 'whitebox'; label: string; url: string; detail: string; edit: () => void }
   | { mode: 'video-to-video'; sourceNodeTitle?: string; thumbnailUrl?: string }
 
 interface CanvasPromptBoxProps {
@@ -579,6 +580,15 @@ export function CanvasPromptBox({
                     <span className="canvas-video-mode-label">参考图缺失</span>
                     <span className="canvas-video-mode-desc">上游图片尚无可用 URL，请先生成图片</span>
                   </div>
+                </>
+              ) : videoModeInfo.mode === 'whitebox' ? (
+                <>
+                  <div className="canvas-video-mode-text">
+                    <a className="canvas-video-mode-label hover:underline" href={videoModeInfo.url} target="_blank" rel="noopener noreferrer">{videoModeInfo.label} · 查看参考片 ↗</a>
+                    <span className="canvas-video-mode-desc">{videoModeInfo.detail}</span>
+                  </div>
+                  <button type="button" className="ml-auto shrink-0 rounded-md bg-teal-100/10 px-2 py-1 text-xs text-teal-100 hover:bg-teal-100/20"
+                    onClick={videoModeInfo.edit}>编辑镜头副本</button>
                 </>
               ) : videoModeInfo.mode === 'video-to-video' ? (
                 <>

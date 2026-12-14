@@ -78,6 +78,8 @@ import {
 } from '@/components/create/StoryboardReferenceExtractorPanel'
 import { mergeAnnotationMetadata, type CanvasAnnotationState } from '@/lib/canvas/annotationMetadata'
 import { spatialPrevisForProject, createDefaultSpatialPrevis, normalizeSpatialPrevis, type SpatialPrevisState } from '@/lib/spatial-previs-lite/state'
+import { readShot, resolveVideoShot, type SpatialShot, type VideoShotInput } from '@/lib/spatial-previs-lite/shot-handoff'
+import { supportsVideoReference } from '@/lib/generation/video-reference'
 import { buildSpatialDirectorPrompt } from '@/lib/spatial-previs-lite/director-instructions'
 
 const SpatialPrevisPanel = dynamic(() => import('@/components/create/spatial-previs-lite/SpatialPrevisPanel'), { ssr: false })
@@ -2027,7 +2029,7 @@ async function callGenerationApi(
   signal?: AbortSignal,
   billingMode?: 'platform_credits' | 'user_provider_account',
   userProviderAccountId?: string,
-  spatialPrevis?: SpatialPrevisState,
+  shot?: VideoShotInput,
 ): Promise<GenerateApiResult> {
   const endpoint =
     nodeType === 'image' ? '/api/generate/image'
@@ -2042,6 +2044,10 @@ async function callGenerationApi(
     generationRequestMethod: method,
   }
   const maxTokens = nodeType === 'text' ? 1024 : undefined
+  if (shot?.error) {
+    return { success: false, providerId, mode: 'unavailable', status: 'failed', errorCode: 'invalid_shot', message: shot.error }
+  }
+  const spatialPrevis = shot?.previs
   const requestPrompt = nodeType === 'video' && spatialPrevis
     ? buildSpatialDirectorPrompt(prompt, spatialPrevis)
     : prompt
@@ -2078,6 +2084,7 @@ async function callGenerationApi(
     : nodeType === 'video'
       ? {
           prompt: requestPrompt,
+          ...(shot?.referenceVideoAssetId ? { referenceVideoAssetId: shot.referenceVideoAssetId } : {}),
           providerId,
           aspectRatio: aspectRatio ?? '16:9',
           duration: duration ?? 5,
@@ -2676,7 +2683,7 @@ export function VisualCanvasWorkspace({
   const [isBottomDockExpanded, setIsBottomDockExpanded] = useState(false)
   const [reframeMode, setReframeMode] = useState<ReframeMode>('original')
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null)
-  const [activeNodeContextCategory, setActiveNodeContextCategory] = useState<NodeContextCategory | null>(null)
+  const [selectedContextCategory, setActiveNodeContextCategory] = useState<NodeContextCategory | null>(null)
   const [nodeTaskDialogHeight, setNodeTaskDialogHeight] = useState(292)
   const [nodeTaskDialogCompactControls, setNodeTaskDialogCompactControls] = useState(false)
   const [nodeTaskDialogChromeHeight, setNodeTaskDialogChromeHeight] = useState(0)
@@ -2697,6 +2704,7 @@ export function VisualCanvasWorkspace({
   const [isShotListBuilderOpen, setIsShotListBuilderOpen] = useState(false)
   const [isShotSequencerOpen, setIsShotSequencerOpen] = useState(false)
   const [spatialPrevis, setSpatialPrevis] = useState<SpatialPrevisState | null>(null)
+  const [shotCopy, setShotCopy] = useState<SpatialShot | null>(null)
   const spatialPrevisRef = useRef<SpatialPrevisState | null>(null)
   const [cloudShotSequence, setCloudShotSequence] = useState<ShotSequenceState | null>(null)
   const [isContinuityCheckerOpen, setIsContinuityCheckerOpen] = useState(false)
@@ -3166,6 +3174,7 @@ export function VisualCanvasWorkspace({
   // Shared reset — used by closeCanvasPanel, openCanvasPanel, and project lifecycle
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const resetCanvasModalStates = useCallback(() => {
+    setShotCopy(null)
     setIsLexiconOpen(false)
     setIsVariantPlannerOpen(false)
     setIsCharacterLockOpen(false)
@@ -3206,7 +3215,7 @@ export function VisualCanvasWorkspace({
   }, [isRightInspectorOpen])
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const openCanvasPanel = useCallback((id: CanvasModalId, payload?: { nodeId?: string }) => {
+  const openCanvasPanel = useCallback((id: CanvasModalId, payload?: { nodeId?: string; shot?: SpatialShot }) => {
     dismissInspectorForOverlay()
     resetCanvasModalStates()
     setActiveCanvasModal(id)
@@ -3219,7 +3228,9 @@ export function VisualCanvasWorkspace({
       case 'shot-list-builder':  setIsShotListBuilderOpen(true); break
       case 'shot-sequencer':     setIsShotSequencerOpen(true); break
       case 'spatial-previs':
-        {
+        if (payload?.shot) {
+          setShotCopy(payload.shot)
+        } else {
           const next = spatialPrevis?.projectId === projectId ? spatialPrevis : createDefaultSpatialPrevis(projectId)
           spatialPrevisRef.current = next
           setSpatialPrevis(next)
@@ -5189,6 +5200,10 @@ export function VisualCanvasWorkspace({
     () => nodes.find((node) => node.id === editingNodeId) ?? null,
     [editingNodeId, nodes],
   )
+  // Creating and opening a shot is one action. The selection reset must not collapse its editor.
+  const activeNodeContextCategory = selectedContextCategory ?? (
+    editingNode && editingNode.id === activeNodeId && metadataRecord(editingNode.metadataJson).spatialHandoff ? 'task' : null
+  )
   const activePreviewNode = useMemo(
     () => nodes.find((node) => node.id === activePreviewNodeId) ?? null,
     [activePreviewNodeId, nodes],
@@ -7107,8 +7122,10 @@ export function VisualCanvasWorkspace({
           generationController.signal,
           undefined,
           undefined,
-          metadataRecord(node.metadataJson).spatialHandoff ? undefined :
-            node.kind === 'video' ? spatialPrevisForProject(spatialPrevisRef.current, effectiveProjectId) : undefined,
+          node.kind === 'video' ? resolveVideoShot({
+            projectId, workflowId, spatialHandoff: nodeMetaRecord.spatialHandoff,
+            current: spatialPrevisRef.current, pinned: nodeMetaRecord.spatialPrevisSnapshot, isRetry: true,
+          }) : undefined,
         )
         if (generationController.signal.aborted) return
 
@@ -8730,10 +8747,18 @@ export function VisualCanvasWorkspace({
   const handleNodeDialogGenerate = useCallback(() => {
     if (!editingNode) return
 
-    const nodeSnapshot = editingNode
+    const currentMetadata = metadataRecord(editingNode.metadataJson)
+    const videoShot = editingNode.kind === 'video' ? resolveVideoShot({
+      projectId, workflowId, spatialHandoff: currentMetadata.spatialHandoff,
+      current: spatialPrevisRef.current, pinned: currentMetadata.spatialPrevisSnapshot,
+      isRetry: Boolean(editingNode.resultVideoUrl || currentMetadata.generationJobId || currentMetadata.submittedInput),
+    }) : undefined
+    if (videoShot?.error) { setDialogError(videoShot.error); return }
+    const nodeSnapshot = videoShot?.previs
+      ? { ...editingNode, metadataJson: { ...currentMetadata, spatialPrevisSnapshot: videoShot.previs } }
+      : editingNode
     const nodeType = getProviderNodeType(nodeSnapshot.kind)
     const trimmedPrompt = canvasPrompt.trim()
-    const currentMetadata = metadataRecord(nodeSnapshot.metadataJson)
     const currentTaskId = typeof currentMetadata.taskId === 'string'
       ? currentMetadata.taskId
       : typeof currentMetadata.generationJobId === 'string'
@@ -8750,7 +8775,7 @@ export function VisualCanvasWorkspace({
       : null
     const generationProviderId = nodeSnapshot.kind === 'image' && selectedImageStatusForGenerate !== 'available' && defaultImageProviderId
       ? defaultImageProviderId
-      : nodeSnapshot.kind === 'video' && selectedVideoStatusForGenerate !== 'available' && defaultVideoProviderId
+      : nodeSnapshot.kind === 'video' && !videoShot?.referenceVideoAssetId && selectedVideoStatusForGenerate !== 'available' && defaultVideoProviderId
         ? defaultVideoProviderId
         : normalizedPromptModel
     if ((nodeSnapshot.kind === 'image' || nodeSnapshot.kind === 'video') && (activeGenerationNodeIdsRef.current.has(nodeSnapshot.id) || isActiveGenerationStatus(nodeSnapshot.status))) {
@@ -9143,8 +9168,7 @@ export function VisualCanvasWorkspace({
       generationController?.signal,
       (nodeType === 'text' || nodeType === 'image') ? billingMode : undefined,
       (nodeType === 'text' || nodeType === 'image') && billingMode === 'user_provider_account' ? selectedUserAccountId : undefined,
-      metadataRecord(nodeSnapshot.metadataJson).spatialHandoff ? undefined :
-        nodeSnapshot.kind === 'video' ? spatialPrevisForProject(spatialPrevisRef.current, projectId) : undefined,
+      videoShot,
     ).then(async (result) => {
       if (generationController?.signal.aborted) return
       if (nodeSnapshot.kind === 'image' && result.success && (result.status === 'running' || result.status === 'queued') && !(result.generationJobId || result.jobId)) {
@@ -10894,9 +10918,25 @@ export function VisualCanvasWorkspace({
     }
   }, [nodeContextSurfaceLayout])
 
+  const activePrevis = shotCopy ? (shotCopy.workflowId === workflowId ? shotCopy.snapshot : null) : spatialPrevis
+  const editingShot = useMemo(() => readShot(metadataRecord(editingNode?.metadataJson).spatialHandoff, projectId, workflowId),
+    [editingNode?.metadataJson, projectId, workflowId])
+
   // Resolve upstream image for video node editing dialog
   const videoModeInfo = useMemo(() => {
     if (!editingNode || editingNode.kind !== 'video') return undefined
+
+    if (editingShot) {
+      const provider = videoProviderStatusMap.get(normalizedPromptModel)
+      const supported = supportsVideoReference(normalizedPromptModel, provider?.model)
+      return {
+        mode: 'whitebox' as const,
+        label: `白模 · ${editingShot.startSec}–${Math.min(editingShot.startSec + 5, editingShot.snapshot.durationSec)} 秒`,
+        url: `/api/assets/${editingShot.referenceVideoAssetId}/file`,
+        detail: supported ? '参考片已绑定 · 生成内测中' : '当前模型未确认支持视频参考 · 仅保存',
+        edit: () => openCanvasPanel('spatial-previs', { shot: editingShot }),
+      }
+    }
 
     // Check for video→video derived node: upstream is a video node (not image)
     const upstreamEdges = edges.filter((e) => e.toNodeId === editingNode.id)
@@ -10945,7 +10985,7 @@ export function VisualCanvasWorkspace({
     }
 
     return { mode: 'text-to-video' as const }
-  }, [editingNode, nodes, edges, dialogLocalRefs])
+  }, [editingNode, nodes, edges, dialogLocalRefs, editingShot, normalizedPromptModel, openCanvasPanel, videoProviderStatusMap])
 
   const selectedImageProviderStatus = editingNode?.kind === 'image'
     ? getImageProviderStatus(imageProviderStatusMap, normalizedPromptModel, liveStatusMap, liveStatusLoading)
@@ -12924,22 +12964,29 @@ export function VisualCanvasWorkspace({
       {/* Portal root for provider panel — outside canvas-node-dialog so the panel escapes overflowY:auto clipping */}
       <div ref={setPanelPortalTarget} style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 89 }} />
 
-      {activeCanvasModal === 'spatial-previs' && spatialPrevis && spatialPrevis.projectId === projectId ? (
+      {activeCanvasModal === 'spatial-previs' && activePrevis && activePrevis.projectId === projectId ? (
         <SpatialPrevisPanel
-          state={spatialPrevis}
+          key={generationCanvasIdentity(projectId, workflowId)}
+          state={activePrevis}
+          workflowId={workflowId}
+          sourceShot={shotCopy ?? undefined}
           onChange={(next) => {
+            if (shotCopy) { setShotCopy({ ...shotCopy, snapshot: next }); return }
             spatialPrevisRef.current = next
             setSpatialPrevis(next)
           }}
           onSave={() => { void saveCanvasRef.current() }}
-          onCreateVideoDraft={projectId && workflowId && !isPlaceholderProjectId(projectId) && spatialPrevis.projectId === projectId
-            ? (prompt, sourceAssetId) => {
+          onCreateVideoDraft={projectId && workflowId && !isPlaceholderProjectId(projectId)
+            ? (prompt, sourceAssetId, shot) => {
+                if (generationCanvasIdentityRef.current !== generationCanvasIdentity(projectId, workflowId) || isSwitchingProjectRef.current) return
                 const draft = createNode('video', {
-                  title: sourceAssetId ? '导演台 · 精修草稿' : '导演台 · 视频草稿',
+                  title: shot ? `白模 · ${shot.startSec} 秒起` : sourceAssetId ? '导演台 · 精修草稿' : '导演台 · 视频草稿',
                   prompt,
                   ratio: '16:9',
-                  metadataJson: { spatialHandoff: { projectId, sourceAssetId } },
+                  model: shot ? 'volcengine-seedance-video' : undefined,
+                  metadataJson: { spatialHandoff: shot ?? { projectId, sourceAssetId } },
                 })
+                scheduleCanvasSave(0)
                 openCanvasPanel('generation', { nodeId: draft.id })
               }
             : undefined}

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { comparisonUrl, saveShot, shotStarts, type SpatialShot } from '@/lib/spatial-previs-lite/shot-handoff'
 import { buildSpatialVideoDraft } from '@/lib/spatial-previs-lite/director-instructions'
 import {
   inspectBlocking, inspectFrame, projectVideoChoices, reviewLinks, videoReviewSource,
@@ -13,7 +14,11 @@ type Props = {
   state: SpatialPrevisState
   videoUrl: string | null
   onSeek: (time: number) => void
-  onCreateVideoDraft?: (prompt: string, sourceAssetId?: string) => void
+  workflowId?: string
+  playheadSec: number
+  sourceShot?: Pick<SpatialShot, 'startSec' | 'note' | 'referenceVideoAssetId'>
+  renderShot: (startSec: number, signal?: AbortSignal) => Promise<Blob>
+  onCreateVideoDraft?: (prompt: string, sourceAssetId?: string, shot?: SpatialShot) => void
 }
 
 const button = 'rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-white/90 hover:bg-white/10 disabled:opacity-40'
@@ -28,7 +33,7 @@ export default function SpatialReviewHandoff(props: Props) {
   )
 }
 
-function ReviewDialog({ state, videoUrl, onSeek, onCreateVideoDraft, close }: Props & { close: () => void }) {
+function ReviewDialog({ state, videoUrl, onSeek, onCreateVideoDraft, close, ...shotProps }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [projectMode, setProjectMode] = useState(false)
   const [videos, setVideos] = useState<ProjectVideo[]>([])
@@ -87,23 +92,78 @@ function ReviewDialog({ state, videoUrl, onSeek, onCreateVideoDraft, close }: Pr
           {issues.map(issue => <button key={issue.time} type="button" className={button} onClick={() => { onSeek(issue.time); close() }}>{issue.time}s · {issue.label} ↗</button>)}
         </div>
       )}
-      {(!projectMode || selected) && <ReviewCut key={assetId} state={state} videoUrl={videoUrl} asset={selected} onCreateVideoDraft={onCreateVideoDraft} />}
+      {(!projectMode || selected) && <ReviewCut key={assetId} {...shotProps} state={state} videoUrl={videoUrl} asset={selected} onCreateVideoDraft={onCreateVideoDraft} />}
     </dialog>
   )
 }
 
-function ReviewCut({ state, asset, videoUrl, onCreateVideoDraft }: Omit<Props, 'onSeek'> & { asset?: ProjectVideo }) {
+function ReviewCut({ state, asset, videoUrl, onCreateVideoDraft, renderShot, workflowId, sourceShot, playheadSec }: Omit<Props, 'onSeek'> & { asset?: ProjectVideo }) {
   const player = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const previous = useRef<{ time: number; pixels: Uint8ClampedArray; label?: string }>()
   const [issues, setIssues] = useState<ReviewIssue[]>([])
   const [warning, setWarning] = useState('')
-  const [start, setStart] = useState(0)
-  const [notes, setNotes] = useState<Record<number, string>>({})
+  const shotStart = sourceShot?.startSec
+  const shotNote = sourceShot?.note
+  const [playhead] = useState(() => Number(playheadSec.toFixed(1)))
+  const initial = !asset && shotStart !== undefined && shotStart < state.durationSec ? shotStart : 0
+  const [start, setStart] = useState(initial)
+  const [notes, setNotes] = useState<Record<number, string>>(!asset && shotNote ? { [initial]: shotNote } : {})
+  const [clip, setClip] = useState<{ url: string; file: Blob } | null>(null)
+  const [busy, setBusy] = useState('')
+  const [failure, setFailure] = useState('')
+  const original = useRef<HTMLVideoElement>(null)
+  const [compare, setCompare] = useState(false)
+  const originalUrl = clip && comparisonUrl(sourceShot, start)
+  const operation = useRef<AbortController | null>(null)
+  useEffect(() => () => operation.current?.abort(), [])
+  useEffect(() => () => { if (clip) URL.revokeObjectURL(clip.url) }, [clip])
   const note = notes[start] ?? ''
-  const source = asset ? videoReviewSource(asset) : videoUrl
+  const source = asset ? videoReviewSource(asset) : clip?.url ?? videoUrl
   const links = asset && reviewLinks(asset)
   const prompt = useMemo(() => asset ? asset.prompt || '' : buildSpatialVideoDraft(state, start), [asset, state, start])
+
+  function syncOriginal() {
+    const a = original.current
+    const b = player.current
+    if (!a || !b || a.readyState < 1) return
+    if (Math.abs(a.currentTime - b.currentTime) > (b.paused || b.seeking ? 0.01 : 0.08)) a.currentTime = b.currentTime
+    a.playbackRate = b.playbackRate
+    if (b.paused || b.seeking) a.pause()
+    else if (a.paused) void a.play().catch(() => {
+      if (!b.paused && !b.seeking) setWarning('原镜头无法联播，请暂停后拖动进度条对比。')
+    })
+  }
+
+  async function prepareClip() {
+    if (operation.current) return
+    const controller = new AbortController()
+    operation.current = controller
+    setFailure('')
+    player.current?.pause()
+    setBusy(clip ? '正在保存到项目素材…' : '正在本机绘制 120 帧…')
+    try {
+      if (clip && workflowId && onCreateVideoDraft) {
+        const shot = await saveShot({ state, workflowId, startSec: start, file: clip.file, note, signal: controller.signal })
+        controller.signal.throwIfAborted()
+        onCreateVideoDraft(['参考视频 1 的动作节奏、空间关系和运镜，人物与场景外观按创作要求呈现。', prompt, note.trim()].filter(Boolean).join('\n'), undefined, shot)
+      } else {
+        const file = await renderShot(start, controller.signal)
+        controller.signal.throwIfAborted()
+        setClip({ file, url: URL.createObjectURL(file) })
+        setIssues([])
+        setWarning('')
+        previous.current = undefined
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setFailure(clip
+        ? '保存未确认，未创建草稿。请检查网络与项目权限，或先下载片段。'
+        : error instanceof Error ? error.message : '白模导出失败，请重试。')
+    } finally {
+      operation.current = null
+      if (!controller.signal.aborted) setBusy('')
+    }
+  }
 
   function sample(video: HTMLVideoElement) {
     const time = video.currentTime
@@ -127,47 +187,83 @@ function ReviewCut({ state, asset, videoUrl, onCreateVideoDraft }: Omit<Props, '
     if (!player.current) return
     player.current.pause()
     player.current.currentTime = time
-    const cut = asset ? 0 : Math.min(Math.ceil(state.durationSec / 5) - 1, Math.floor(time / 5)) * 5
+    const cut = asset ? 0 : clip || (time >= start && time < start + 5) ? start : Math.min(Math.ceil(state.durationSec / 5) - 1, Math.floor(time / 5)) * 5
     setStart(cut)
-    const stamp = asset ? `原片 ${time.toFixed(2)} 秒` : `片段 ${(time - cut).toFixed(2)} 秒`
+    const stamp = asset ? `原片 ${time.toFixed(2)} 秒` : `片段 ${(clip ? time : time - cut).toFixed(2)} 秒`
     setNotes(current => ({ ...current, [cut]: [current[cut], `${stamp}：${label}`].filter(Boolean).join('\n') }))
   }
 
   return (
     <div className="mt-4 space-y-3 text-xs">
       {source ? <>
-        <video ref={player} controls playsInline preload="metadata" className="max-h-[37vh] w-full rounded-xl bg-black" src={source}
-          onTimeUpdate={event => sample(event.currentTarget)} onSeeking={() => { previous.current = undefined }}
-          onError={() => setWarning('视频加载失败，请检查素材状态。')} />
+        <div className={compare ? 'grid grid-cols-1 gap-2 sm:grid-cols-2' : ''}>
+          {compare && originalUrl && <div>
+            <p className="mb-1 text-zinc-300">原镜头</p>
+            <video ref={original} aria-label="原镜头" muted playsInline className="w-full rounded-xl bg-black" src={originalUrl}
+              onLoadedMetadata={syncOriginal} onError={() => { setCompare(false); setWarning('原镜头暂时无法读取，副本仍可预览。') }} />
+          </div>}
+          <div>
+            {compare && <p className="mb-1 text-teal-200">当前副本 · 拖动进度同步对比</p>}
+            <video ref={player} controls playsInline preload="metadata" className="max-h-[37vh] w-full rounded-xl bg-black" src={source}
+              onPlay={syncOriginal} onPause={syncOriginal} onSeeked={syncOriginal} onRateChange={syncOriginal}
+              onTimeUpdate={event => { syncOriginal(); sample(event.currentTarget) }}
+              onSeeking={() => { previous.current = undefined; syncOriginal() }}
+              onError={() => setWarning('视频加载失败，请检查素材状态。')} />
+          </div>
+        </div>
         <canvas hidden ref={canvas} width={48} height={27} />
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={button} onClick={() => mark(player.current!.currentTime)}>标记当前时间</button>
+          <button type="button" disabled={!!busy} className={button} onClick={() => mark(player.current!.currentTime)}>标记当前时间</button>
           <span className="text-zinc-400">{warning || '播放时在本机抽检黑帧与静止画面，仅供复核。'}</span>
           {issues.map(issue => <button key={issue.time} type="button" className={button} onClick={() => mark(issue.time, issue.label)}>{issue.time.toFixed(2)}s · {issue.label}</button>)}
         </div>
-      </> : <p className="text-zinc-400">{asset ? '此作品缺少视频文件。' : '录制白模参考视频后，可在这里回放并标记时间。'}</p>}
-      {!asset && <label className="flex items-center gap-2">视频节点 · 5 秒一段
-        <select aria-label="预演片段" className="rounded-lg bg-zinc-800 p-2" value={start} onChange={event => {
-          const time = Number(event.target.value)
-          setStart(time)
-          if (player.current) player.current.currentTime = time
-        }}>
-          {Array.from({ length: Math.ceil(state.durationSec / 5) }, (_, i) => <option key={i} value={i * 5}>{i * 5}–{Math.min(i * 5 + 5, state.durationSec)} 秒{(i + 1) * 5 > state.durationSec ? ' · 末尾保持至 5 秒' : ''}</option>)}
-        </select>
-      </label>}
+      </> : <p className="text-zinc-400">{asset ? '此作品缺少视频文件。' : '可从主时间尺停留的位置开始预览。预览在本机运行，不上传、不调用模型。'}</p>}
+      {!asset && <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2">白模片段
+          <select disabled={!!busy} aria-label="预演片段" className="rounded-lg bg-zinc-800 p-2" value={start} onChange={event => {
+            const time = Number(event.target.value)
+            setStart(time)
+            setClip(null)
+            setCompare(false)
+            setFailure('')
+            setIssues([])
+            setWarning('')
+            previous.current = undefined
+            if (player.current && !clip) player.current.currentTime = time
+          }}>
+            {shotStarts(state.durationSec, playhead, shotStart).map(time => (
+              <option key={time} value={time}>
+                {time === playhead && time % 5 !== 0 ? '时间尺 · ' : ''}{time}–{Math.min(time + 5, state.durationSec)} 秒{time + 5 > state.durationSec ? ' · 末尾保持至 5 秒' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!clip && <button type="button" className={button} disabled={!!busy} onClick={prepareClip}>预览这 5 秒</button>}
+        {clip && <>
+          <a className="text-teal-200 hover:underline" href={clip.url} download={`白模-${start}s.mp4`}>下载 MP4</a>
+          <span className="text-zinc-400">1080p · 24 fps · {(clip.file.size / 1048576).toFixed(1)} MB</span>
+        </>}
+        {originalUrl && <button type="button" disabled={!!busy} aria-pressed={compare} className={button}
+          onClick={() => setCompare(!compare)}>{compare ? '只看副本' : '并排对比'}</button>}
+        {busy && <span role="status" className="text-teal-200">{busy}</span>}
+        {busy && !clip && <button type="button" className={button} onClick={() => { operation.current?.abort(); setBusy('') }}>取消预览</button>}
+      </div>}
+      {failure && <p role="alert" className="text-amber-200">{failure}</p>}
       {prompt && <details><summary className="cursor-pointer text-teal-200">{asset ? '原片提示词' : '查看分段调度'}</summary><p className="mt-2 whitespace-pre-wrap text-zinc-300">{prompt}</p></details>}
       {onCreateVideoDraft && <>
-        <textarea aria-label="精修要求" className="w-full rounded-lg bg-black/25 p-3 text-sm" rows={3} value={note} onChange={event => setNotes({ ...notes, [start]: event.target.value })}
+        <textarea disabled={!!busy} aria-label="精修要求" className="w-full rounded-lg bg-black/25 p-3 text-sm" rows={3} value={note} onChange={event => setNotes({ ...notes, [start]: event.target.value })}
           placeholder={asset ? '写下这一版需要保留和调整的内容' : '补充人物、场景或风格要求'} />
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={Boolean(asset && !note.trim())} className={button}
-            onClick={() => onCreateVideoDraft([prompt, note.trim()].filter(Boolean).join('\n'), asset?.id)}>{asset ? '新建精修草稿' : '新建视频草稿'}</button>
+          {clip && workflowId && <button type="button" disabled={!!busy} onClick={prepareClip}
+            className="rounded-lg bg-teal-200 px-3 py-2 font-semibold text-zinc-950 hover:bg-teal-100 disabled:opacity-50">保存白模并新建草稿</button>}
+          <button type="button" disabled={!!busy || Boolean(asset && !note.trim())} className={button}
+            onClick={() => onCreateVideoDraft([prompt, note.trim()].filter(Boolean).join('\n'), asset?.id)}>{asset ? '新建精修草稿' : '仅创建文字草稿'}</button>
           {links && <>
             <a className={button} target="_blank" rel="noopener noreferrer" href={links.delivery}>客户审片与交付 ↗</a>
             <a className={button} target="_blank" rel="noopener noreferrer" href={links.licensing}>作品授权与挂牌 ↗</a>
           </>}
         </div>
-        <p className="text-zinc-400">草稿仅带入文字，按 5 秒生成。可在节点中修改或补充参考图。生成、交付和挂牌均需另行确认。</p>
+        <p className="text-zinc-400">{asset ? '精修草稿只带入文字与原片标识。' : clip ? '仅上传这 5 秒。新节点先存本地，点击画布「保存到云端」同步镜头。' : '在主时间尺停到想要的画面，就能从该处选取 5 秒。'}创建草稿不会启动生成或扣费。</p>
       </>}
     </div>
   )

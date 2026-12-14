@@ -6,7 +6,7 @@ import { OrbitControls } from '@react-three/drei/core/OrbitControls'
 import { useGLTF } from '@react-three/drei/core/Gltf'
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { Camera, Clapperboard, Crosshair, Pause, Play, Plus, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ComponentProps, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Euler, MeshStandardMaterial, Plane, Quaternion, Vector2, Vector3, type Bone, type Mesh, type SkinnedMesh, type PerspectiveCamera, type WebGLRenderer } from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
 import { cameraVerticalFovDegrees } from '@/lib/spatial-previs-lite/camera-framing'
@@ -18,7 +18,7 @@ import { buildActorRoute, sampleActorRoute } from '@/lib/spatial-previs-lite/act
 import { ACTOR_SOFA_SEAT_POSITION, isActorSeatPosition } from '@/lib/spatial-previs-lite/room-layout'
 import type { SpatialPrevisState, SpatialVec3 } from '@/lib/spatial-previs-lite/state'
 import { resizeSpatialPrevisDuration } from '@/lib/spatial-previs-lite/state'
-import { createFrameWriter, getSpatialPreviewVideoFormat, SPATIAL_PREVIEW_VIDEO } from '@/lib/spatial-previs-lite/preview-video'
+import { createFrameWriter, getSpatialPreviewVideoFormat, previewFrameRange, SPATIAL_PREVIEW_VIDEO } from '@/lib/spatial-previs-lite/preview-video'
 import { insertActorKeyframe, insertCameraKeyframe, moveActorKeyframeOnFloor, moveCameraKeyframeOnFloor, patchActorKeyframe, patchCameraKeyframe, removeActorKeyframe, removeCameraKeyframe, suggestKeyframeTime } from '@/lib/spatial-previs-lite/editing'
 import { CameraMarker } from './CameraMarker'
 import { WhiteboxRoom, RoomDimensionsControl, CameraFrameGuides } from './WhiteboxRoom'
@@ -27,10 +27,20 @@ import SpatialDirectorAgent from './SpatialDirectorAgent'
 
 type Props = {
   state: SpatialPrevisState
+  workflowId?: string
+  sourceShot?: ComponentProps<typeof SpatialReviewHandoff>['sourceShot']
   onChange: (state: SpatialPrevisState) => void
-  onCreateVideoDraft?: (prompt: string, sourceAssetId?: string) => void
+  onCreateVideoDraft?: ComponentProps<typeof SpatialReviewHandoff>['onCreateVideoDraft']
   onSave: () => void
   onClose: () => void
+}
+
+type ShotExport = {
+  startSec: number
+  previousTime: number
+  wasPlaying: boolean
+  resolve: (blob: Blob) => void
+  reject: (error: Error) => void
 }
 
 type DragKind = 'actor' | 'camera'
@@ -243,12 +253,14 @@ function SpatialPointInspector({ selection, state, onChange, onDelete }: {
   </section>
 }
 
-export default function SpatialPrevisPanel({ state: saved, onChange: commit, onSave, onClose, onCreateVideoDraft }: Props) {
+export default function SpatialPrevisPanel({ state: saved, onChange: commit, onSave, onClose, onCreateVideoDraft, workflowId, sourceShot }: Props) {
+  const shotStart = sourceShot?.startSec
   const [directorDraft, setDirectorDraft] = useState<SpatialPrevisState | null>(null)
   const state = directorDraft ?? saved
-  const [timeSec, setTimeSec] = useState(0)
+  const [timeSec, setTimeSec] = useState(shotStart ?? 0)
   const [isPlaying, setIsPlaying] = useState(false)
-  const [isRecording, setIsRecording] = useState(false)
+  const [recordingMode, setRecordingMode] = useState<'full' | 'shot' | null>(null)
+  const isRecording = recordingMode !== null
   const [recordingError, setRecordingError] = useState<string | null>(null)
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(null)
   const [previewVideoExtension, setPreviewVideoExtension] = useState<string>('webm')
@@ -264,8 +276,8 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
   const recorderRef = useRef<MediaRecorder | null>(null)
   const recordingStreamRef = useRef<MediaStream | null>(null)
   const recordingChunksRef = useRef<Blob[]>([])
-  const recordingRef = useRef(false)
-  const timeRef = useRef(0)
+  const recordingRef = useRef<{ range: ReturnType<typeof previewFrameRange>; shot?: ShotExport } | null>(null)
+  const timeRef = useRef(shotStart ?? 0)
   const stopRecordingRef = useRef<() => void>(() => {})
   const dragSelection = useRef<SpatialSelection>(null)
   const dragPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), [])
@@ -291,64 +303,79 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
     renderer.setSize(original.width, original.height, false)
     originalPreviewSizeRef.current = null
   }
-  const stopRecording = () => {
+  const stopRecording = (result?: Blob | Error) => {
     if (!recordingRef.current) return
-    recordingRef.current = false
+    const { shot } = recordingRef.current
+    recordingRef.current = null
     writerRef.current?.close()
     writerRef.current = null
     if (!recorderRef.current || recorderRef.current.state !== 'recording') restorePreviewRenderer()
-    setIsRecording(false)
-    setIsPlaying(false)
+    setRecordingMode(null)
+    setIsPlaying(shot?.wasPlaying ?? false)
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+    if (shot) {
+      setTimeSec(shot.previousTime)
+      if (result instanceof Blob) shot.resolve(result)
+      else shot.reject(result ?? new DOMException('已取消片段导出。', 'AbortError'))
+    } else if (result instanceof Error) setRecordingError(result.message)
   }
   stopRecordingRef.current = stopRecording
   const handleFrame = (canvas: HTMLCanvasElement) => {
     const writer = writerRef.current
-    const fps = SPATIAL_PREVIEW_VIDEO.framesPerSecond
+    const recording = recordingRef.current
     const index = frameIndex.current
-    if (!writer || index >= state.durationSec * fps || timeSec !== index / fps) return
+    if (!writer || !recording || index >= recording.range.frameCount || timeSec !== recording.range.timeAt(index)) return
     const fail = () => {
       if (writerRef.current !== writer) return
-      stopRecording()
-      setRecordingError('逐帧导出中断。请保持窗口大小不变，重新导出。')
+      stopRecording(new Error('逐帧导出中断。请保持窗口大小不变，重新导出。'))
     }
     try {
       if (!writer.write(canvas, index)) return
       frameIndex.current += 1
-      if (frameIndex.current < state.durationSec * fps) {
-        setTimeSec(frameIndex.current / fps)
+      if (frameIndex.current < recording.range.frameCount) {
+        setTimeSec(recording.range.timeAt(frameIndex.current))
         return
       }
       void writer.finish().then(blob => {
         if (writerRef.current !== writer) return
-        stopRecording()
+        stopRecording(blob)
+        if (recording.shot) return
         setTimeSec(state.durationSec)
         setPreviewVideoExtension('mp4')
         setPreviewVideoUrl(URL.createObjectURL(blob))
       }).catch(fail)
     } catch { fail() }
   }
-  const startRecording = async () => {
+  const startRecording = async (shot?: ShotExport) => {
     const renderer = previewRendererRef.current
-    if (!renderer || recordingRef.current) return
-    const canvas = renderer.domElement
+    if (!renderer || recordingRef.current) {
+      shot?.reject(new Error('摄影机还未就绪或正在导出，请稍后重试。'))
+      return
+    }
+    const recording = { range: previewFrameRange(state.durationSec, shot?.startSec), shot }
+    recordingRef.current = recording
     setIsPlaying(false)
-    setIsRecording(true)
-    recordingRef.current = true
+    setRecordingMode(shot ? 'shot' : 'full')
     const writer = await createFrameWriter().catch(() => null)
-    if (!recordingRef.current) { writer?.close(); return }
-    setRecordingError(null)
-    if (previewVideoUrl) URL.revokeObjectURL(previewVideoUrl)
-    setPreviewVideoUrl(null)
-    const currentSize = renderer.getSize(new Vector2())
-    originalPreviewSizeRef.current = { width: currentSize.x, height: currentSize.y, pixelRatio: renderer.getPixelRatio() }
+    if (recordingRef.current !== recording) { writer?.close(); return }
+    if (shot && !writer) {
+      stopRecording(new Error('当前浏览器不支持逐帧 MP4 导出，请使用最新版 Chrome 或 Edge。'))
+      return
+    }
+    if (!shot) {
+      setRecordingError(null)
+      setPreviewVideoUrl(null)
+    }
+    const canvas = renderer.domElement
     try {
+      const currentSize = renderer.getSize(new Vector2())
+      originalPreviewSizeRef.current = { width: currentSize.x, height: currentSize.y, pixelRatio: renderer.getPixelRatio() }
       renderer.setPixelRatio(1)
       renderer.setSize(SPATIAL_PREVIEW_VIDEO.width, SPATIAL_PREVIEW_VIDEO.height, false)
       if (writer) {
         frameIndex.current = 0
         writerRef.current = writer
-        setTimeSec(0)
+        setTimeSec(recording.range.timeAt(0))
         return
       }
       const format = typeof MediaRecorder === 'undefined' ? null : getSpatialPreviewVideoFormat((mimeType) => MediaRecorder.isTypeSupported(mimeType))
@@ -365,8 +392,8 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
       recorderRef.current = recorder
       recorder.ondataavailable = (event) => { if (event.data.size > 0) recordingChunksRef.current.push(event.data) }
       recorder.onerror = () => {
-        recordingRef.current = false
-        setIsRecording(false)
+        recordingRef.current = null
+        setRecordingMode(null)
         setIsPlaying(false)
         setRecordingError('视频导出中断。请缩短预演时长后重试。')
         restorePreviewRenderer()
@@ -385,17 +412,26 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
         setPreviewVideoUrl(url)
       }
       recorder.start(1000)
-      recordingRef.current = true
-      setIsRecording(true)
       timeRef.current = 0
       setTimeSec(0)
       setIsPlaying(true)
     } catch {
       writer?.close()
-      stopRecording()
+      stopRecording(new Error('无法启动视频导出。请关闭其他高负载页面后重试。'))
       recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
       recordingStreamRef.current = null
-      setRecordingError('无法启动视频导出。请关闭其他高负载页面后重试。')
+    }
+  }
+  const renderShot = async (startSec: number, signal?: AbortSignal) => {
+    signal?.throwIfAborted()
+    const cancel = () => stopRecording()
+    signal?.addEventListener('abort', cancel)
+    try {
+      return await new Promise<Blob>((resolve, reject) => {
+        void startRecording({ startSec, previousTime: timeSec, wasPlaying: isPlaying, resolve, reject }).catch(reject)
+      })
+    } finally {
+      signal?.removeEventListener('abort', cancel)
     }
   }
   const selectPoint = (track: DragKind, keyframeId: string, selectedTime?: number) => {
@@ -496,7 +532,8 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
   }, [timeSec])
 
   useEffect(() => () => {
-    recordingRef.current = false
+    recordingRef.current?.shot?.reject(new DOMException('已退出导演台。', 'AbortError'))
+    recordingRef.current = null
     writerRef.current?.close()
     writerRef.current = null
     if (recorderRef.current?.state === 'recording') {
@@ -547,13 +584,22 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
           <div className="hidden h-9 w-9 shrink-0 place-items-center sm:grid rounded-xl border border-cyan-100/15 bg-cyan-200/[0.08] text-cyan-100"><Clapperboard size={17} /></div>
           <div className="min-w-0">
             <div className="flex items-center gap-2"><h2 className="text-sm font-semibold tracking-wide" style={{ color: "#f3f6f8" }}>空间预演</h2><span className="hidden sm:inline rounded-full border border-white/10 px-2 py-0.5 text-[11px] text-white/40">白模导演台</span></div>
-            <p className="mt-0.5 hidden sm:block truncate text-[11px] text-white/40">人物与摄影机独立打点 · 共享时间轴 · 按尺寸搭景</p>
+            <p className="mt-0.5 hidden sm:block truncate text-[11px] text-white/40">{shotStart !== undefined ? '临时副本 · 关闭将放弃修改，原镜头与项目预演保持不变' : '人物与摄影机独立打点 · 共享时间轴 · 按尺寸搭景'}</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {!editingLocked && <SpatialReviewHandoff state={state} videoUrl={previewVideoUrl} onSeek={time => { setIsPlaying(false); setTimeSec(time) }} onCreateVideoDraft={onCreateVideoDraft} />}
+          {!directorDraft && recordingMode !== 'full' && <SpatialReviewHandoff
+            state={state} workflowId={workflowId} playheadSec={timeSec} sourceShot={sourceShot}
+            videoUrl={previewVideoUrl} renderShot={renderShot}
+            onSeek={time => { stopRecording(); setIsPlaying(false); setTimeSec(time) }}
+            onCreateVideoDraft={onCreateVideoDraft}
+          />}
           {directorDraft && <button type="button" className="text-xs text-cyan-200" onClick={() => setDirectorDraft(null)}>提案预览 · 返回原片</button>}
-          <button type="button" disabled={editingLocked} onClick={onSave} className="h-9 rounded-lg border border-cyan-100/20 bg-cyan-100/[0.08] px-3 text-[11px] font-medium text-cyan-50 transition hover:bg-cyan-100/[0.14]">保存预演</button>
+          {shotStart !== undefined ? (
+            <span className="text-[11px] text-cyan-100/80">镜头副本 · 在审片中另存</span>
+          ) : (
+            <button type="button" disabled={editingLocked} onClick={onSave} className="h-9 rounded-lg border border-cyan-100/20 bg-cyan-100/[0.08] px-3 text-[11px] font-medium text-cyan-50 transition hover:bg-cyan-100/[0.14]">保存预演</button>
+          )}
           <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-white/55 transition hover:bg-white/[0.07] hover:text-white" style={{ backgroundColor: 'transparent', color: 'rgba(255,255,255,.62)', border: 0 }} aria-label="关闭空间预演"><X size={17} /></button>
         </div>
       </header>
@@ -653,11 +699,11 @@ export default function SpatialPrevisPanel({ state: saved, onChange: commit, onS
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] leading-4 text-white/45">1080p / 24fps · <a href="/assets/spatial-previs/ASSETS.md" target="_blank" rel="noopener" className="underline underline-offset-2" title="Open Motion Project · ACCAD/The Ohio State University · CC BY 3.0 · 步行曲线经采样及骨骼适配">动捕署名</a></span>
                 {isRecording ? (
-                  <button type="button" onClick={stopRecording} className="h-7 rounded-md border border-rose-200/25 bg-rose-300/10 px-2.5 text-[11px] font-medium text-rose-100">停止导出 · {Math.round(100 * timeSec / state.durationSec)}%</button>
+                  <button type="button" onClick={() => stopRecording()} className="h-7 rounded-md border border-rose-200/25 bg-rose-300/10 px-2.5 text-[11px] font-medium text-rose-100">停止导出 · {recordingMode === 'shot' ? '镜头片段' : Math.round(100 * timeSec / state.durationSec) + '%'}</button>
                 ) : previewVideoUrl ? (
                   <a href={previewVideoUrl} download={`creator-city-whitebox-${SPATIAL_PREVIEW_VIDEO.width}x${SPATIAL_PREVIEW_VIDEO.height}.${previewVideoExtension}`} className="h-7 rounded-md border border-cyan-100/20 bg-cyan-100/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-cyan-50">下载白模参考视频</a>
                 ) : (
-                  <button type="button" disabled={editingLocked} onClick={startRecording} className="h-7 rounded-md border border-cyan-100/20 bg-cyan-100/[0.08] px-2.5 text-[11px] font-medium text-cyan-50 transition hover:bg-cyan-100/[0.14]">导出白模参考视频</button>
+                  <button type="button" disabled={editingLocked} onClick={() => void startRecording()} className="h-7 rounded-md border border-cyan-100/20 bg-cyan-100/[0.08] px-2.5 text-[11px] font-medium text-cyan-50 transition hover:bg-cyan-100/[0.14]">导出白模参考视频</button>
                 )}
               </div>
               {recordingError ? <p role="alert" className="text-[11px] leading-4 text-rose-200">{recordingError}</p> : null}

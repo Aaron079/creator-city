@@ -160,12 +160,13 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  if (method === 'POST' && url === '/api/jobs/run-video') {
-    handleRunVideoJob(req, res).catch((err: unknown) => {
+  if (method === 'POST' && (url === '/api/jobs/run-video' || url === '/api/jobs/run-video-reference')) {
+    const reference = url === '/api/jobs/run-video-reference'
+    handleRunVideoJob(req, res, reference).catch((err: unknown) => {
       if (!res.headersSent) {
         jsonError(res, {
           errorCode: 'internal_error',
-          message: err instanceof Error ? err.message : 'Unexpected error in video job runner.',
+          message: !reference && err instanceof Error ? err.message : 'Unexpected error in video job runner.',
         })
       }
     })

@@ -60,7 +60,11 @@ test('threads saved director blocking into video prompts without changing image 
   assert.match(requestBuilder, /buildSpatialDirectorPrompt\(prompt, spatialPrevis\)/)
   assert.match(requestBuilder, /prompt: requestPrompt/)
   assert.match(requestBuilder, /\? \{\s*prompt,/) // image request keeps the original prompt unchanged
-  assert.match(workspaceSource, /nodeSnapshot\.kind === 'video' \? spatialPrevisRef\.current \?\? undefined : undefined/)
+  assert.match(requestBuilder, /referenceVideoAssetId: shot.referenceVideoAssetId/)
+  assert.equal(workspaceSource.match(/resolveVideoShot\(\{/g)?.length, 2, 'both generate and retry must resolve the saved shot')
+  assert.equal(workspaceSource.match(/spatialHandoff: (?:nodeMetaRecord|currentMetadata).spatialHandoff/g)?.length, 2)
+  assert.match(workspaceSource, /spatialPrevisSnapshot: videoShot.previs/)
+
 })
 
 test('classifies video gating, cancellation, and polling timeout for stable UI feedback', () => {
