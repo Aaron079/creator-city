@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, Mesh, OrthographicCamera, PlaneGeometry, Quaternion,
   Scene, ShaderMaterial, Texture, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget, DepthTexture,
 } from 'three'
+import { chestPass } from './transfer-weight'
 import { headBasis } from './transfer-head'
 import { chains, type Binding } from './transfer-template'
 
@@ -89,6 +90,7 @@ function braceTrack(take:Vector3[][], turns:Quaternion[]) {
 // it in time without moving either endpoint. Precompute for random seeks.
 export function skinTrack(rest:Vector3[],take:Vector3[][],studio=false){
   const frames=take.map(p=>moveRig(rest,p))
+  const crossing=studio ? chestPass(take,60) : undefined
   const hand=chains.findIndex(([a])=>a===16)
   const brace=studio ? braceTrack(take,frames.map(row=>row[hand]!.turn)) : undefined
   for(const [j,[a,b]] of chains.entries()){
@@ -109,7 +111,10 @@ export function skinTrack(rest:Vector3[],take:Vector3[][],studio=false){
       }
       const joint=frames[i]![j]!
       const inward=(brace?.[i]??0)*(a===16 ? 2.4 : a===14 ? 1.15 : 0)
-      joint.turn.premultiply(new Quaternion().setFromAxisAngle(axes[i]!,sum/count-roll[i]!-inward))
+      // The two studio palms have different bind rolls. Share the turn
+      // with the forearm so the wrist does not absorb the full rotation.
+      const pronation=Math.abs(crossing?.[i]??0)*(a===14 || a===16 ? 1.25 : 2.35)*(a<15 ? .5 : 1)
+      joint.turn.premultiply(new Quaternion().setFromAxisAngle(axes[i]!,sum/count-roll[i]!-inward-pronation))
       const t=take[i]![a]!.clone().sub(rest[a]!.clone().applyQuaternion(joint.turn))
       joint.dual.set(t.x*.5,t.y*.5,t.z*.5,0).multiply(joint.turn)
     }

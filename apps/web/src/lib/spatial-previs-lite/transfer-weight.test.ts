@@ -432,3 +432,49 @@ test('a short rear toe support precedes a fast crossing step but preserves a rai
     else assert.ok(sole(30) > .08)
   }
 })
+
+test('the crossing arm in front retains clearance in both directions of a chest pass', () => {
+  for (const high of [-1, 1]) {
+    const take = Array.from({ length: 65 }, (_, i) => {
+      const p = rest.map(v => v.clone())
+      for (const side of [0, 1]) {
+        const sign = side ? -1 : 1
+        p[13 + side]!.set(sign * .6, 2.64, .24)
+        p[15 + side]!.set(sign * (32 - i) * .024, 2.86 + high * sign * .035, .51)
+        p[17 + side]!.copy(p[15 + side]!).add(new Vector3(-sign * .26, .13, .04))
+      }
+      return p
+    })
+    const frames = take.map(p => p.slice(0, 33).map(({ x, y, z }) =>
+      ({ x: .5 + .15 * x, y: .85 - .15 * y, z: -.15 * z / .36 })))
+    alignClasp({ width: 720, height: 720, fps: 30, frames }, rest, take)
+    const centre = take[32]!
+    assert.ok(high * (centre[15]!.z - centre[16]!.z) > .15)
+    assert.ok(Math.abs(take[0]![15]!.z - .51) < .01)
+  }
+})
+
+test('paired hands tracked above either lifted knee stay visible without stretching', () => {
+  for (const side of [0, 1]) for (const visible of [true, false]) {
+    const p = rest.map(v => v.clone())
+    p[25 + side]!.set(0, 2.18, .95)
+    for (const j of [0, 1]) {
+      const sign = j ? -1 : 1
+      p[13 + j]!.set(.44 * sign, 2.64, .36)
+      p[15 + j]!.set(.1 * sign, 2.37, .5)
+      p[17 + j]!.set(.07 * sign, 2.17, .58)
+    }
+    const frame = p.slice(0, 33).map(({ x, y, z }) =>
+      ({ x: .5 + .15 * x, y: .85 - .15 * y, z: -.15 * z / .36 }))
+    frame[15]!.z = frame[16]!.z = .1
+    if (!visible) frame[25 + side]!.y = frame[15]!.y - .03
+    const out = p.map(v => v.clone())
+    alignClasp({ width: 720, height: 720, fps: 30, frames: [frame] }, p, [out])
+    for (const j of [0, 1]) {
+      if (visible) assert.ok(out[17 + j]!.y > p[25 + side]!.y + .15)
+      else assert.ok(out[17 + j]!.y < p[25 + side]!.y + .04)
+      for (const k of [11, 13, 15])
+        assert.ok(Math.abs(out[k + j]!.distanceTo(out[k + j + 2]!) - p[k + j]!.distanceTo(p[k + j + 2]!)) < 1e-8)
+    }
+  }
+})

@@ -465,6 +465,35 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   }
 }
 
+// A wrist crossing needs a sustained exchange in front of the chest.
+// Use their relative height to choose the passing arm. Ignore a
+// brief touch, a held clasp, or a crossing projected from separate hands.
+export function chestPass(take: Vector3[][], fps: number) {
+  const half = Math.max(1, Math.round(.2 * fps))
+  const gap = take.map(p => p[15]!.clone().sub(p[16]!))
+  const passes = take.map(() => 0)
+  for (let i = half; i + half < take.length; i++) {
+    const p = take[i]!, up = p[35]!.clone().sub(p[34]!).normalize()
+    const right = p[11]!.clone().sub(p[12]!).normalize()
+    const order = (k: number) => gap[k]!.dot(right)
+    const before = order(i - half), after = order(i + half)
+    if (order(i - 1) * order(i) > 0 || Math.max(before, after) < .2 || Math.min(before, after) > -.2) continue
+    const front = right.clone().cross(up).normalize()
+    const high = gap[i]!.dot(up)
+    const centre = p[15]!.clone().lerp(p[16]!, .5).sub(p[35]!)
+    if (Math.abs(centre.dot(up) + .3) >= .35 || centre.dot(front) <= .25) continue
+    if (Math.abs(high) > .25 || Math.abs(gap[i]!.dot(front)) > .32) continue
+    for (let k = i - half * 3; k <= i + half * 2; k++) {
+      const row = take[k]
+      if (!row) continue
+      const mid = row[15]!.clone().lerp(row[16]!, .5).sub(row[35]!)
+      if (Math.abs(mid.dot(up) + .3) < .35 && mid.dot(front) > .25 &&
+          Math.abs(gap[k]!.dot(up)) < .28 && Math.abs(gap[k]!.dot(front)) < .36) passes[k] = Math.sign(high)
+    }
+  }
+  return smooth(passes, fps * .13)
+}
+
 export function alignClasp(clip: TransferClip, rest: Vector3[], take: Vector3[][]) {
   const { frames, width, height, fps } = clip
   const torso = median(frames.map(p => Math.hypot(
@@ -527,6 +556,38 @@ export function alignClasp(clip: TransferClip, rest: Vector3[], take: Vector3[][
         .clampLength(Math.abs(a - b) + .01, a + b - .002).add(shoulder)
       bend(shoulder, elbow, wrist, pole, a, b)
       hand.add(wrist)
+    }
+  }
+  // If a raised knee is projected over two hands that are visible above
+  // it in the source, lift them together and solve the two arms again.
+  const up = new Vector3(0, view.z, -view.y)
+  const crossing = chestPass(take, fps)
+  const rise = smooth(take.map((p, i) => {
+    const row = frames[i]!, a = row[15]!, b = row[16]!
+    if (Math.hypot((a.x - b.x) * width, (a.y - b.y) * height) > torso * .32) return 0
+    let lift = 0
+    for (const k of [25, 26]) {
+      const knee = p[k]!
+      if (knee.y < p[k - 2]!.y - .36 || (row[k]!.y - Math.max(a.y, b.y)) * height < .04 * torso ||
+          Math.abs(row[k]!.x - (a.x + b.x) * .5) * width > .32 * torso) continue
+      const gap = Math.min(...p.slice(15, 19).map(q => q.clone().sub(knee).dot(up)))
+      lift = Math.max(lift, Math.min(.4, .29 - gap))
+    }
+    return lift
+  }), fps * .08)
+  for (const [i, p] of take.entries()) {
+    if (rise[i]! < .001 && Math.abs(crossing[i]!) < .001) continue
+    const depth = p[15]!.clone().sub(p[16]!).dot(view)
+    const offset = Math.max(0, Math.min(.17, (.225 - Math.sign(crossing[i]!) * depth) * .5))
+    for (const s of [0, 1]) {
+      const shoulder = p[11 + s]!, elbow = p[13 + s]!, wrist = p[15 + s]!, hand = p[17 + s]!
+      const a = shoulder.distanceTo(elbow), b = elbow.distanceTo(wrist)
+      const pole = elbow.clone().sub(shoulder), dir = hand.clone().sub(wrist)
+      const pass = (s ? 1 : -1) * crossing[i]!
+      wrist.addScaledVector(up, rise[i]! + pass * .06).addScaledVector(view, -pass * offset)
+      wrist.sub(shoulder).clampLength(Math.abs(a - b) + .01, a + b - .002).add(shoulder)
+      bend(shoulder, elbow, wrist, pole, a, b)
+      hand.copy(wrist).add(dir)
     }
   }
 }
