@@ -5,7 +5,7 @@ const unit = (x: number) => Math.min(1, Math.max(0, x))
 const median = (a: number[]) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)]!
 
 // Symmetric windows preserve the timing of the original accents.
-function smooth(values: number[], sigma: number) {
+export function smooth(values: number[], sigma: number) {
   const radius = Math.ceil(3 * sigma)
   const weights = Array.from({ length: radius + 1 }, (_, k) => Math.exp(-.5 * (k / sigma) ** 2))
   return values.map((_, i) => {
@@ -62,7 +62,7 @@ function bend(hip: Vector3, knee: Vector3, ankle: Vector3, pole: Vector3, a: num
 
 /** Recover support and weight changes before skinning the upright 3D dancer. */
 export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[][],
-  soleLift: (p: Vector3[]) => number = () => 0): void {
+  soleLift: (p: Vector3[]) => number = () => 0, viewTilt = .16): void {
   const { fps, frames, width, height } = clip
   const bone = (i: number, k: number) => rest[i]!.distanceTo(rest[k]!)
   const leg = bone(23, 25) + bone(25, 27)
@@ -372,7 +372,7 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
 
   // Estimate the filmed weight change after retargeting. In the tilted
   // studio view a step in depth can otherwise read as a lift or a dip.
-  const view = (v: Vector3) => Math.sqrt(1 - .16 ** 2) * v.y - .16 * v.z
+  const view = (v: Vector3) => Math.sqrt(1 - viewTilt ** 2) * v.y - viewTilt * v.z
   const extent = (y: (k: number) => number) => (y(11) + y(12) - y(27) - y(28)) * .5
   const filmed = median(frames.map(p => extent(k => -p[k]!.y)))
   const rendered = median(take.map(p => extent(k => view(p[k]!))))
@@ -394,7 +394,7 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   const steady = smooth(raw, seconds(.05))
   const source = smooth(raw, seconds(.032)).map((v, i) =>
     v + unit((jitter[i]! - .005) / .01) * (steady[i]! - v))
-  const residual = take.map((p, i) => source[i]! - Math.sqrt(1 - .16 ** 2) * soleLift(p) - centre(k => view(p[k]!)))
+  const residual = take.map((p, i) => source[i]! - Math.sqrt(1 - viewTilt ** 2) * soleLift(p) - centre(k => view(p[k]!)))
   const offset = smooth(residual, seconds(2.5))
   // With the soles fixed, pelvis height moves the upper body and roughly
   // half the knees' weight. Cap the correction in proportion to leg length.
@@ -494,14 +494,14 @@ export function chestPass(take: Vector3[][], fps: number) {
   return smooth(passes, fps * .13)
 }
 
-export function alignClasp(clip: TransferClip, rest: Vector3[], take: Vector3[][]) {
+export function alignClasp(clip: TransferClip, rest: Vector3[], take: Vector3[][], viewTilt = .16) {
   const { frames, width, height, fps } = clip
   const torso = median(frames.map(p => Math.hypot(
     (p[11]!.x - p[23]!.x) * width, (p[11]!.y - p[23]!.y) * height,
   )))
   // Resolve near-side palm contacts before clasping. An image-space hand
   // on the thigh can otherwise disappear into the thicker studio trousers.
-  const view = new Vector3(0, .16, Math.sqrt(1 - .16 ** 2))
+  const view = new Vector3(0, viewTilt, Math.sqrt(1 - viewTilt ** 2))
   for (const side of [0, 1]) {
     const radius = rest[23 + side]!.distanceTo(rest[25 + side]!) * .31
     const pressure = take.map((p, i) => {

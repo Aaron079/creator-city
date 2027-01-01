@@ -11,3 +11,10 @@
 Creator City neutral dressed dance rig, derived from the approved white studio character geometry. The CCD2 file contains the rest surface, joint weights, material groups, sleeve coordinates and triangles. It contains no video, motion sequence or per-clip adjustments. The bind pivots live in `transfer-figure.ts`.
 
 `studio-dancer-v1.bin` SHA-256 `2ff0c977a2c0f5373446dc20c73bb6086d298bbd47eab190e160ccd3f215dcfd`
+
+## Studio yoga dancer
+
+The approved Creator City nine-view character is paired with the CCY2 bind in `transfer-yoga.ts`. The compressed binary contains the neutral vertices, continuous wrist and ankle topology, skinning and finger weights, fabric lattice and links. Neither asset contains tracking data, a time sequence or uploaded footage. The transfer tool reconstructs movement and simulates the garment locally for each upload.
+
+- `studio-yoga-v2.bin.gz` SHA-256 `bcf1ca9e5d9d0555f2dc5e82491921a472efdc99d67fdb62dea25b99378a5f9f`
+- `studio-yoga-v2.png` SHA-256 `b62825210340580943fdbe5b788f2e92c33b2d50caafafeae1481e1c31f23d37`

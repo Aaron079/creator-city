@@ -1,9 +1,10 @@
 import { loadDetector, localPoseModel } from './pose-video'
+import { handCapture, type FingerSample } from './transfer-fingers'
 import { seek } from './reference-video'
 
 export type TransferPoint = { x: number; y: number; z: number }
 type ReviewRange = { part: string; start: number; end: number }
-export type TransferClip = { fps: number; width: number; height: number; frames: TransferPoint[][]; review?: ReviewRange[] }
+export type TransferClip = { fps: number; width: number; height: number; frames: TransferPoint[][]; review?: ReviewRange[]; stillFeet?: boolean[]; hands?: FingerSample[][] }
 type TransferTarget = 'template' | 'studio'
 type Mark = TransferPoint & { visibility: number }
 const fps = 30
@@ -259,6 +260,40 @@ function ready(video: HTMLVideoElement, signal: AbortSignal) {
   })
 }
 
+// A stationary pair of soles can move in the detector when the hips
+// descend. Compare the two local patches at identical image coordinates.
+// Only keep a vote per frame. Low contrast or hidden feet supply no vote.
+function footEvidence(video: HTMLVideoElement) {
+  const canvas = document.createElement('canvas')
+  const h = canvas.height = 360
+  const w = canvas.width = Math.round(h * video.videoWidth / video.videoHeight)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  let previous: Uint8ClampedArray | undefined
+  return (p: Mark[] | undefined) => {
+    if (!ctx || !p) { previous = undefined; return false }
+    ctx.drawImage(video, 0, 0, w, h)
+    const pixels = ctx.getImageData(0, 0, w, h).data
+    const before = previous
+    previous = pixels
+    if (!before) return false
+    return [0, 1].every(j => {
+      const a = p[29 + j]!, b = p[31 + j]!
+      if (Math.min(a.visibility, b.visibility) < .35) return false
+      const x = Math.round((a.x + b.x) * w / 2), y = Math.round((a.y + b.y) * h / 2)
+      if (x < 12 || y < 9 || x >= w - 12 || y >= h - 9) return false
+      let movement = 0, edges = 0
+      for (let v = y - 8; v <= y + 8; v++) for (let u = x - 11; u <= x + 11; u++) {
+        const k = 4 * (v * w + u) + 1
+        const grad = Math.abs(before[k + 4]! - before[k - 4]!) + Math.abs(before[k + w * 4]! - before[k - w * 4]!)
+        if (grad < 16) continue
+        edges++
+        movement += Math.min(1, Math.max(0, Math.abs(before[k]! - pixels[k]!) - 3) * 2 / grad)
+      }
+      return edges > 14 && movement < .27 * edges
+    })
+  }
+}
+
 export async function captureTransfer(file: File, signal: AbortSignal, onProgress: (fraction: number) => void, projectId: string, target: TransferTarget = 'template'): Promise<TransferClip> {
   signal.throwIfAborted()
   const video = document.createElement('video')
@@ -281,8 +316,16 @@ export async function captureTransfer(file: File, signal: AbortSignal, onProgres
     if (duration > 60.00001) throw new Error('请选择不超过 60 秒的单人动作视频。')
     const count = Math.max(1, Math.round(duration * fps))
     const samples: Mark[][][] = []
+    let evidence: ReturnType<typeof footEvidence> | undefined
+    const stillFeet: boolean[] = []
     const detector = await detectorFor(projectId, signal, 'VIDEO', target)
+    const hands:FingerSample[][]=[]
+    let fingers:Awaited<ReturnType<typeof handCapture>>|undefined
     try {
+      if (target==='studio') {
+        evidence=footEvidence(video)
+        fingers=await handCapture(video,signal)
+      }
       for (let i = 0; i < count; i++) {
         await seek(video, Math.min(duration - .0001, (i + .5) / fps), signal)
         signal.throwIfAborted()
@@ -290,14 +333,16 @@ export async function captureTransfer(file: File, signal: AbortSignal, onProgres
         try {
           single(result.landmarks, i)
           samples.push(result.landmarks)
+          if (fingers) hands.push(fingers.capture(result.landmarks[0]))
+          if (evidence) stillFeet.push(evidence(result.landmarks[0]))
         } finally { result.close() }
         onProgress((i + 1) / (count + 1))
       }
-    } finally { detector.close() }
+    } finally { fingers?.close(); detector.close() }
     signal.throwIfAborted()
     const frames = transferFrames(samples, width, height, target)
     onProgress(1)
-    return { width, height, fps, frames, review: reviewRanges(samples) }
+    return { width, height, fps, frames, review: reviewRanges(samples), ...(evidence ? { stillFeet, hands } : {}) }
   } finally {
     video.removeAttribute('src')
     video.load()

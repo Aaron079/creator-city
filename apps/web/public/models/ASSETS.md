@@ -22,3 +22,7 @@ The Quaternius Universal Base Characters Standard archive is not included. The o
 `pose-landmarker-lite.task` is an unmodified copy of Google's [MediaPipe Pose Landmarker Lite, float16, v1](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task). See the [model documentation](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) and [maintainer's licensing note](https://github.com/google-ai-edge/mediapipe/issues/6355#issuecomment-5997480830). License text for distribution is in [pose-landmarker-LICENSE.txt](pose-landmarker-LICENSE.txt).
 
 SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`. The browser verifies this digest before loading the detector.
+
+## Hand Landmarker
+
+`hand-landmarker.task` is the unmodified [MediaPipe Hand Landmarker float16 v1](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task), distributed with the same [license text](pose-landmarker-LICENSE.txt) under the [maintainer's model licensing note](https://github.com/google-ai-edge/mediapipe/issues/6355#issuecomment-5997480830). The movement workspace uses the local copy and verifies SHA-256 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1`.

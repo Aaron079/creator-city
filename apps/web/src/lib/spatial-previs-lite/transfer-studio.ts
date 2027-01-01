@@ -1,6 +1,6 @@
-import { dancerRest, halfFrames, settleShoes, shoeLift, stabilizeShoulders, studioGeometry } from './transfer-figure'
+import { loadYoga, yogaRest } from './transfer-yoga'
+import { solveDynamics } from './transfer-dynamics'
 import { studioRenderer } from './transfer-stage'
-import { alignClasp, refineWeight } from './transfer-weight'
 import { captureTransfer, locateTemplate, type TransferClip } from './transfer-capture'
 import { exportTransfer } from './transfer-export'
 import { prepareTransfer } from './transfer-pose'
@@ -20,22 +20,21 @@ export async function openTransfer(canvas: HTMLCanvasElement, image: File | unde
   onProgress: (fraction: number) => void, projectId: string): Promise<TransferStudio> {
   signal.throwIfAborted()
   if (!image) {
-    const mesh=await fetch('/assets/spatial-previs/studio-dancer-v1.bin',{signal,credentials:'omit',redirect:'error'})
-    if (!mesh.ok) throw new Error('未能载入三维白模，请重试。')
-    const buffer=await mesh.arrayBuffer()
-    signal.throwIfAborted()
-    const geometry=studioGeometry(buffer)
-    const clip=await captureTransfer(video,signal,v=>onProgress(v*.9),projectId,'studio')
-    signal.throwIfAborted()
-    const rest=dancerRest()
-    const {take}=prepareTransfer(clip,{rest,neutral:true})
-    refineWeight(clip,rest,take,shoeLift(geometry,rest))
-    stabilizeShoulders(take,rest)
-    alignClasp(clip,rest,take)
-    const poses=halfFrames(take,rest)
-    settleShoes(geometry,rest,poses)
-    const renderer=studioRenderer(canvas,geometry,rest,poses)
-    return { ...playback(canvas,poses.length,clip.fps*2,renderer,onProgress), review: clip.review }
+    const {surface,sheet}=await loadYoga(signal)
+    try {
+      signal.throwIfAborted()
+      const clip=await captureTransfer(video,signal,v=>onProgress(v*.80),projectId,'studio')
+      signal.throwIfAborted()
+      const rest=yogaRest()
+      const poses=solveDynamics(clip,rest,surface.geometry)
+      onProgress(.84)
+      const renderer=await studioRenderer(canvas,surface,sheet,rest,poses,clip.hands??[],signal,v=>onProgress(.84+.15*v))
+      return { ...playback(canvas,poses.length,clip.fps*2,renderer,onProgress), review: clip.review }
+    } catch(err) {
+      surface.geometry.dispose()
+      sheet.dispose()
+      throw err
+    }
   }
   const url = URL.createObjectURL(image)
   const source = new Image()
