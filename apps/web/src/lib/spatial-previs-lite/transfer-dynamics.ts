@@ -1,5 +1,5 @@
 import { BufferGeometry, Quaternion, Vector3 } from 'three'
-import type { TransferClip } from './transfer-capture'
+import type { TransferClip, TransferPoint } from './transfer-capture'
 import { halfFrames, stabilizeShoulders } from './transfer-figure'
 import { prepareTransfer } from './transfer-pose'
 import { chains } from './transfer-template'
@@ -42,6 +42,75 @@ function fit(track: Vector3[], fps: number, hz: number, weights?: number[]) {
     out[i]!.divideScalar(l[4 * i]!)
   }
   return out
+}
+
+// Cloth edges can shift an inferred knee without moving the hip or shoe.
+// Filter only the bend relative to the moving hip–ankle line. A coherent
+// kick, jump or translation therefore retains its original foot timing.
+function legObservations(clip: TransferClip) {
+  const { frames, fps, width, height } = clip
+  if (!width || !height || !frames.length || frames.some(p => p.length !== 33)) return clip
+  const cleaned = frames.map(p => p.slice())
+  const point = (p: TransferPoint[], j: number) =>
+    new Vector3(p[j]!.x * width, p[j]!.y * height, p[j]!.z * width * .36)
+  const span = median(frames.map(p => point(p, 23).distanceTo(point(p, 27))))
+  // A profile turn can reverse a detector's left/right assignment on
+  // screen or in depth alone. Keep sustained crosses and travelling steps.
+  for (const dim of ['x', 'z'] as const) {
+    const spread = frames.map(p => (p[27]![dim] - p[28]![dim]) * width)
+    const pad = Math.max(1, Math.round(.10 * fps))
+    for (let i = 0; i < frames.length;) {
+      const start = i++, sign = Math.sign(spread[start]!)
+      while (i < frames.length && Math.sign(spread[i]!) === sign) i++
+      if (!sign || i - start > .23 * fps || start < pad || i + pad > frames.length) continue
+      const before = spread.slice(start - pad, start), after = spread.slice(i, i + pad)
+      const enough = span * (dim === 'x' ? .10 : .15)
+      if (Math.min(-sign * median(before), -sign * median(after)) < enough) continue
+      const block = frames.slice(start, i)
+      const peak = Math.max(...spread.slice(start, i).map(Math.abs))
+      const jump = Math.max(Math.abs(spread[start]! - spread[start - 1]!), Math.abs(spread[i]! - spread[i - 1]!))
+      if (dim === 'z') {
+        // A genuine crossing can briefly put the shin in front of the
+        // other leg. Require a sudden depth jump shared with the knee.
+        const opposed = (p: TransferPoint[]) =>
+          [11, 23].every(j => (p[j]!.z - p[j + 1]!.z) * sign * width < -.34 * span)
+        if (peak < .55 * span || jump < .5 * span || !block.every(opposed) ||
+          !block.every(p => (p[25]!.z - p[26]!.z) * sign > 0)) continue
+      } else {
+        if (peak < .15 * span || jump < .18 * span || block.some(p => Math.abs(p[23]!.z - p[24]!.z) * width < .32 * span)) continue
+        // Two ankles at the same height can be crossing in midair.
+        const level = (p: TransferPoint[]) => (p[27]!.y + p[28]!.y) * height / 2
+        const ground = Math.min(level(frames[start - pad]!), level(frames[i + pad - 1]!))
+        if (block.some(p => ground - level(p) > .035 * span)) continue
+        const travel = (j: number) => point(frames[start - pad]!, j).sub(point(frames[i + pad - 1]!, j)).setZ(0).length()
+        if (Math.max(travel(27), travel(28)) > .36 * span ||
+          block.some(p => Math.abs(p[27]!.y - p[28]!.y) * height > .10 * span)) continue
+      }
+      for (let k = start; k < i; k++) for (let j = 25; j <= 32; j++) {
+        const p = cleaned[k]![j]!
+        const lo = frames[start - 1]![j]!, hi = frames[i]![j]!
+        const t = (k - start + 1) / (i - start + 1)
+        const other = frames[k]![j + (j % 2 ? 1 : -1)]!
+        const x = lo.x + t * (hi.x - lo.x), y = lo.y + t * (hi.y - lo.y), z = lo.z + t * (hi.z - lo.z)
+        cleaned[k]![j] = dim === 'z'
+          ? { ...p, z: z + .5 * (other.z - z) }
+          : { ...p, x: x + .5 * (other.x - x), y: y + .5 * (other.y - y) }
+      }
+    }
+  }
+  for (const j of [25, 26]) {
+    const axis = cleaned.map(p => point(p, j - 2).lerp(point(p, j + 2), .46))
+    const bend = cleaned.map((p, i) => point(p, j).sub(axis[i]!))
+    const probe = fit(bend, fps, 2.8)
+    const weights = bend.map((v, i) => 1 / (1 + (v.distanceTo(probe[i]!) / Math.max(2, .055 * span)) ** 2))
+    const depth = fit(bend, fps, 2.2, weights)
+    fit(bend, fps, 3.3, weights).forEach((v, i) => {
+      v.z = depth[i]!.z
+      v.add(axis[i]!)
+      cleaned[i]![j] = { x: v.x / width, y: v.y / height, z: v.z / (width * .36) }
+    })
+  }
+  return { ...clip, frames: cleaned }
 }
 
 function settleJoints(rows: Vector3[][], rest: Vector3[], fps: number, final = false) {
@@ -137,11 +206,33 @@ function leg(p: Vector3[], original: Vector3[], rest: Vector3[], j: number) {
 // camera. Do not turn an extended, elevated foot or a travelling step into
 // support. Ease the anchors at each end, preserving real pivots.
 function stance(clip: TransferClip, rows: Vector3[][], rest: Vector3[], lift: number[][]) {
-  const depth = rows.map(() => 0)
-  if (!clip.stillFeet?.length) return depth
+  const depth = rows.map(() => 0), lock = rows.map(() => 0)
+  if (!clip.stillFeet?.length) return { depth, lock }
   const fps = clip.fps
   const stable = smooth(clip.stillFeet.map(Number), .052 * fps).map((v, i) =>
     v > .44 && Math.max(lift[0]![2 * i]!, lift[1]![2 * i]!) < .14)
+  // Fill a short hole in contact evidence only between stationary
+  // runs, with both shoes still low and both observed soles in place.
+  const side = Math.round(.20 * fps)
+  for (let i = side; i < stable.length - side;) {
+    if (stable[i]) { i++; continue }
+    const start = i
+    while (i < stable.length && !stable[i]) i++
+    if (i - start > .14 * fps || i + side > stable.length ||
+      !stable.slice(start - side, start).every(Boolean) || !stable.slice(i, i + side).every(Boolean)) continue
+    const fixed = [0, 1].every(s => {
+      if (Math.max(...lift[s]!.slice(2 * start, 2 * i)) > .04) return false
+      const base = clip.frames[start - 1]!
+      return clip.frames.slice(start, i + 1).every(p => {
+        const delta = (k: number, d: 'x' | 'y') => p[k + s]![d] - base[k + s]![d]
+        const length = Math.hypot((base[23+s]!.x - base[27+s]!.x) * clip.width,
+          (base[23+s]!.y - base[27+s]!.y) * clip.height)
+        return Math.hypot((delta(29,'x') + delta(31,'x')) * clip.width,
+          (delta(29,'y') + delta(31,'y')) * clip.height) < .060 * length
+      })
+    })
+    if (fixed) stable.fill(true, start, i)
+  }
   const flex = rows.map(p => {
     const spine = p[34]!.clone().sub(p[33]!).normalize()
     const hip = (j: number) => p[j + 2]!.clone().sub(p[j]!).normalize().dot(spine)
@@ -156,7 +247,8 @@ function stance(clip: TransferClip, rows: Vector3[][], rest: Vector3[], lift: nu
     const start = i
     while (i < stable.length && !stable[i]) i++
     if (i - start > .28 * fps || i + guard >= stable.length) continue
-    if (!stable.slice(start - guard, start).every(Boolean) || !stable.slice(i, i + guard).every(Boolean)) continue
+    const sustained = (at: number) => stable.slice(at, at + guard).filter(Boolean).length >= .75 * guard
+    if (!sustained(start - guard) || !sustained(i)) continue
     if (Math.max(...flex.slice(2*start, 2*i)) < .12) continue
     const held = [0, 1].every(s => {
       const sole = (t: number) => {
@@ -176,19 +268,38 @@ function stance(clip: TransferClip, rows: Vector3[][], rest: Vector3[], lift: nu
     if (i - start < .4 * fps) continue
     const lo = start * 2, hi = i * 2
     const region = rows.slice(lo, hi)
+    // A take can begin already planted. With low, quiet heels and toes
+    // there is no preceding step to blend from.
+    const planted = !lo && [0, 1].every(s => {
+      const base = clip.frames[0]!
+      const h = Math.abs(base[23+s]!.y - base[27+s]!.y)
+      const pitch = clip.frames.slice(0, guard).map(p => p[29+s]!.y - p[31+s]!.y)
+      const centre = median(pitch)
+      return lift[s]!.slice(0, guard * 2).every(y => y < .008) &&
+        pitch.filter(v => Math.abs(v - centre) < .04 * h).length >= .8 * guard
+    })
     const span = (x: number[]) => Math.max(...x) - Math.min(...x)
     if ([0, 1].some(s => span(region.map(p => p[27 + s]!.x)) > .72 ||
       lift[s]!.slice(lo, hi).filter(y => y < .008).length < .65 * region.length)) continue
+    // Depth separation of two level, front-facing planted shoes is
+    // weakly observed. Shrink only its uncertain component.
+    const half = median(region.map(p => (p[27]!.z - p[28]!.z) / 2))
+    const level = median(clip.frames.slice(start, i).map(p =>
+      Math.abs(p[31]!.y - p[32]!.y) / Math.max(.01, Math.abs(p[23]!.y - p[27]!.y))))
+    const parallel = median(region.map(p => Math.abs(p[23]!.z - p[24]!.z)))
+    const bias = planted ? half * .65 * ramp((.08 - level) / .05) * ramp((.30 - parallel) / .16) * ramp((.28 - Math.abs(half)) / .18) : 0
     for (const s of [0, 1]) {
       const a = s + 27
       const anchor = new Vector3(median(region.map(p => p[a]!.x)), 0, median(region.map(p => p[a]!.z)))
+      anchor.z += s ? bias : -bias
       const heading = region.map(p => p[a + 4]!.clone().sub(p[a]!))
       const flat = rest[a + 4]!.clone().sub(rest[a]!)
       const target = new Vector3(median(heading.map(v => v.x)), 0, median(heading.map(v => v.z)))
         .setLength(Math.hypot(flat.x, flat.z)).setY(flat.y)
       for (let t = lo; t < hi; t++) {
-        const weight = ramp(Math.min(t - lo, hi - t) / Math.min(.32 * 2 * fps, .27 * region.length))
+        const weight = ramp(Math.min(planted ? hi : t - lo, hi - t) / Math.min(.32 * 2 * fps, .27 * region.length))
         const p = rows[t]!, ankle = p[a]!
+        lock[t] = weight * flex[t]!
         depth[t]! += weight * ((anchor.z - ankle.z) * .5 + .243 * flex[t]!)
         ankle.x += (anchor.x - ankle.x) * weight
         ankle.z += (anchor.z - ankle.z) * weight
@@ -197,7 +308,7 @@ function stance(clip: TransferClip, rows: Vector3[][], rest: Vector3[], lift: nu
       }
     }
   }
-  return smooth(depth, .14 * fps)
+  return { depth: smooth(depth, .14 * fps), lock }
 }
 
 function response(clip: TransferClip, rows: Vector3[][]) {
@@ -294,7 +405,7 @@ function loadSupport(clip: TransferClip, rows: Vector3[][], rest: Vector3[], sol
   const fps = 2 * clip.fps
   const lift = [0, 1].map(j => rows.map(p => Math.max(0, Math.min(p[29 + j]!.y, p[31 + j]!.y))))
   const original = rows.map(p => p.map(v => v.clone()))
-  const depth = stance(clip, rows, rest, lift)
+  const { depth, lock } = stance(clip, rows, rest, lift)
   const [dx, dy] = response(clip, rows)
   const support = anchors(clip, rows, lift, rest)
   const push = rows.map((p, i) => {
@@ -311,7 +422,10 @@ function loadSupport(clip: TransferClip, rows: Vector3[][], rest: Vector3[], sol
       const span = Math.max(limit + .012, desired.length())
       const reachXZ = Math.sqrt(Math.max(0, span ** 2 - desired.y ** 2))
       desired.setY(0)
-      const adjust = desired.clone().add(support[j]![i]!).clampLength(0,reachXZ).sub(desired)
+      // In a two-foot bow the stance pass already fixes both shoes.
+      // Soften the independent correction instead of dragging them again.
+      const adjust = desired.clone().addScaledVector(support[j]![i]!, 1 - .5 * lock[i]!)
+        .clampLength(0,reachXZ).sub(desired)
       for (const k of [a, a + 2, a + 4]) p[k]!.add(adjust).y += offset
       const d = p[23 + j]!.clone().sub(p[a]!)
       const reach = rest[23 + j]!.distanceTo(rest[25 + j]!) + rest[25 + j]!.distanceTo(rest[a]!) - .003
@@ -639,12 +753,19 @@ export function finishContacts(rows: Vector3[][], rest: Vector3[], clip: Transfe
       const votes = clip.stillFeet.slice(i / 2, (i + duration) / 2 + 1)
       if (votes.filter(Boolean).length < .7 * votes.length) continue
       const a = slide(j + 2, i), b = slide(j + 4, i)
-      if (a.x * b.x <= 0 || Math.min(Math.abs(a.x), Math.abs(b.x)) < .12 ||
-        Math.min(a.length(), b.length()) < .18) continue
       if (!rows.slice(i, i + duration + 1).every(p => Math.max(p[j + 2]!.y, p[j + 4]!.y) < .05)) continue
+      // A rising heel can close the flat contact window before a full
+      // slide registers. Catch that slip earlier and feather the release.
+      const next = rows.slice(i + duration, i + duration + 1 + Math.round(.17 * clip.fps))
+      const lift = Math.max(...next.map(p => Math.max(p[j + 2]!.y, p[j + 4]!.y)))
+      const roll = ramp((lift - .025) / .025)
+      if (a.x * b.x <= 0 || Math.min(Math.abs(a.x), Math.abs(b.x)) < .12 - .06 * roll ||
+        Math.min(a.length(), b.length()) < .18 - .10 * roll) continue
+      const release = ramp((lift - .025) / .08)
+      const hold = 1 - .2 * release
       const end = Math.min(rows.length - 1, i + duration + pad + 2)
       for (let k = i; k <= end; k++) {
-        const weight = ramp((end - k) / pad) * ramp((k - i) / 4)
+        const weight = hold * ramp((end - k) / pad - .25 * release) * ramp((k - i) / 4)
         offset[k]!.addScaledVector(rows[i]![j]!.clone().sub(rows[k]![j]!).setY(0), weight)
       }
       i = end - end % 2
@@ -654,10 +775,23 @@ export function finishContacts(rows: Vector3[][], rest: Vector3[], clip: Transfe
       if (d.lengthSq() < 1e-12) continue
       const p = rows[i]!, original = p.map(v => v.clone())
       const axis = p[j]!.clone().sub(p[j - 4]!)
-      const limit = Math.max(length - .002, axis.length())
-      const horizontal = Math.sqrt(Math.max(0, limit * limit - axis.y ** 2))
+      // Squared reach left before full extension is proportional to
+      // sin²(half the knee angle). Near lockout, taper the radial edit
+      // in both directions without delaying the step or moving the sole up.
+      const reserve = Math.max(0, length ** 2 - axis.lengthSq())
+      const zone = .06 * length ** 2
+      const ease = Math.max(0, zone - reserve) ** 2 / (3 * zone)
       axis.setY(0)
-      const correction = d.add(axis).clampLength(0, horizontal).sub(axis)
+      const target = d.add(axis)
+      const radius = target.lengthSq()
+      const change = radius - axis.lengthSq()
+      const free = Math.max(0, reserve - zone)
+      const extra = Math.max(0, change - free)
+      const budget = reserve - free
+      const loss = extra > 0
+        ? extra * (1 - budget / Math.hypot(budget + ease, extra))
+        : Math.min(0, change) * ease / (reserve + ease) * ramp(radius / zone)
+      const correction = target.setLength(Math.sqrt(Math.max(0, radius - loss))).sub(axis)
       for (const index of [j, j + 2, j + 4]) p[index]!.add(correction)
       leg(p, original, rest, j - 4)
     }
@@ -665,6 +799,7 @@ export function finishContacts(rows: Vector3[][], rest: Vector3[], clip: Transfe
 }
 
 export function solveDynamics(clip: TransferClip, rest: Vector3[], geometry: BufferGeometry) {
+  clip = legObservations(clip)
   const { take } = prepareTransfer(clip, { rest, neutral: true })
   const soles = [27, 28].map(a => sole(geometry, rest, a))
   const lift = (p: Vector3[]) => Math.max(0, Math.min(p[29]!.y, p[30]!.y, p[31]!.y, p[32]!.y))

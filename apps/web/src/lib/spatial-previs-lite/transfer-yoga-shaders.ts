@@ -176,7 +176,8 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
       if(dancing) {
         float collarMask=smoothstep(.174,.385,x)*(1.-smoothstep(1.252,1.3599,y));
         float ease=smoothstep(.993,1.217,y);
-        mask=mix(mask,collarMask,.49*ease);
+        float chest=smoothstep(.035,.145,abs(position.z))*smoothstep(.65,.93,y);
+        mask=mix(mask,collarMask,mix(.42*chest,.49,ease));
       }
       float weight=mix(sleeve,1.,(1.-smoothstep(.683,.744,y))*smoothstep(.48,.69,ar));
       // Feed the raised sleeve from the adjoining yoke instead of
@@ -267,7 +268,11 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
     if(y>-.75 && y<.61 && (joints.x<2. || joints.x>=12.)) {
       vec3 a=turn(q[0],vec3(0.,-1.,0.));
       float w=.265;
-      float l=mix(step(0.,position.x),smoothstep(-w,w,position.x),smoothstep(-.47,-.235,y));
+      // Follow the sloped inseam. Keep the seat anchored to the pelvis
+      // while the front of each thigh follows its own hip.
+      float paired=smoothstep(.08,.5,dot(turn(q[13],vec3(0.,-1.,0.)),turn(q[17],vec3(0.,-1.,0.))));
+      float inseam=-.47+mix(.055,.027,paired)*smoothstep(-.055,.11,position.z);
+      float l=mix(step(0.,position.x),smoothstep(-w,w,position.x),smoothstep(inseam,-.235,y));
       vec3 b=normalize(mix(turn(q[17],vec3(0.,-1.,0.)),turn(q[13],vec3(0.,-1.,0.)),l));
       float k=.5*(1.-dot(a,b));
       vec3 root=vec3(.24*(2.*l-1.),0.,0.);
@@ -283,9 +288,8 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
       float r=sqrt(t*t+.009);
       // In a two-leg fold share compression across the waistband. A
       // raised single knee needs the original crotch clearance.
-      float paired=smoothstep(.08,.5,dot(turn(q[13],vec3(0.,-1.,0.)),turn(q[17],vec3(0.,-1.,0.))));
       float ease=.105*(1.-smoothstep(.03,.165,x))*smoothstep(.38,.82,k)*paired;
-      float f=max(0.,co-.229-.125*(1.-smoothstep(.0,.21,x))-ease);
+      float f=max(0.,co-.245-.125*(1.-smoothstep(.0,.21,x))-ease);
       float u=z*si/sqrt(t*t+.0285);
       float s=t*(co-.5*(u+f-sqrt((f-u)*(f-u)+.004*si)));
       // Keep the flanks open as the thigh approaches the abdomen.
@@ -301,6 +305,18 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
       // Let the back expand away from the thigh during deep flexion.
       float load=smoothstep(.55,.93,k)*smoothstep(-.092,.289,y)*(1.-smoothstep(.29,.59,y));
       point-=forward*(.144*load*(1.-smoothstep(-.20,.11,z)));
+      // Gather only the tissue below the raised hip in the moving pelvis frame.
+      vec3 across=turn(q[0],vec3(side,0.,0.));
+      float lift=.5*(1.-dot(a,turn(q[side>0.?13:17],vec3(0.,-1.,0.))));
+      float rear=(1.-smoothstep(-.306,-.143,position.z))*(1.-smoothstep(.029,.254,x));
+      float tuck=(1.-paired)*smoothstep(-.72,-.36,y)*(1.-smoothstep(.22,.55,y));
+      float leg=smoothstep(.4,.69,lift)*smoothstep(.058,.236,x);
+      vec3 offset=point-rigid(0,vec3(.24*side,0.,0.));
+      float low=dot(offset,a)+.045;low=.5*(low+sqrt(low*low+.007));
+      float rim=dot(offset,across)+.03;rim=.5*(rim+sqrt(rim*rim+.005));
+      float other=.5*(1.-dot(a,turn(q[side>0.?17:13],vec3(0.,-1.,0.))));
+      float center=.30*rear*mix(smoothstep(.4,.69,max(lift,other)),smoothstep(.4,.69,lift),smoothstep(0.,.28,x));
+      point-=tuck*((.29*leg+center)*low*a+.18*leg*rim*across*smoothstep(-.12,.14,dot(offset,a)));
     }
     // Keep the inner thigh in its half of the pelvis through the
     // hip-to-thigh blend. Release the constraint before the knee.
@@ -335,11 +351,16 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
         rounded+=inside*(z*(1.-co)*(1.-arc*arc));
         vec3 through=normalize(thigh+shin);
         float r=sqrt(t*t+.0056);
-        float f=co-mix(.237,.435,zone), u=z*si/r;
+        // Ease out the knee correction before it reaches the inseam.
+        float seat=.237+.016*smoothstep(-.55,-.4,t);
+        float f=co-mix(seat,.435+.24*smoothstep(.36,.89,t),zone), u=z*si/r;
         float axial=t*(co-.5*(u+f-sqrt((f-u)*(f-u)+.005)));
+        // Ease the inner calf back into the shin before the hinge blend releases.
+        float calf=.54*smoothstep(.12,.40,t)*smoothstep(.50,.83,k);
+        axial-=z*(.16*smoothstep(.36,.57,t)+calf);
         vec3 v=rounded-rigid(j,root);
         float inner=smoothstep(-.052,.024,z);
-        float fold=z*.272*zone*exp(-t*t/.02)*smoothstep(.40,.82,k);
+        float fold=z*.272*zone*exp(-t*t/.055)*smoothstep(.40,.82,k);
         rounded+=inner*(through*(axial-dot(v,through))+inside*(r*si+z*co+fold-dot(v,inside)));
         float w=smoothstep(.11,.51,k)*(1.-smoothstep(.18,t<0. ? .69 : .89,abs(t)));
         point=mix(point,rounded,w);
@@ -376,6 +397,8 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
       // The knit stays in contact over a flexed shoulder cap.
       float cap=smoothstep(1.081,1.23,y)*smoothstep(.22,.37,x);
       hold*=1.-.91*cap;
+      // The fitted leggings have much less free motion than the jersey.
+      if(surface==2.)hold*=.24;
       point+=(n/max(length(n),.00001))*(ease*(.014/.90))*(1.-opening)*hold;
     }
     }
@@ -650,6 +673,9 @@ vec3 coat(vec3 N,vec3 lit,float ao,float occ){
   float rearLeg=maskBand(v,219.,244.,272.,309.)*(1.-smoothstep(39.,49.,bx))*smoothstep(-.2,.84,-viewXZ.y);
   float sideLightLeg=clamp(.694+.037*N.y+.052*N.z-.079*N.x-.24*ao-.043*occ,.53,.858);
   color=mix(color,vec3(sideLightLeg),rearLeg*(.32+.47*smoothstep(2.,13.,bx)));
+  // Diffuse the baked crease on the thigh when the calf folds in front.
+  float rebound=knit*maskBand(v,214.,242.,310.,337.)*smoothstep(.27,.68,cloth.z);
+  color=mix(color,vec3(.736+.026*N.y+.033*N.z-.043*N.x-.18*ao-.026*occ),.58*rebound);
   // Light the hands from the same broad softbox as the model.
   float hands=smoothstep(49.,56.,bx)*maskBand(v,176.,225.,282.,289.);
   color+=hands*vec3(-.046+.045*dot(N,normalize(vec3(-.44,.54,.60)))-.13*ao-.024*occ);

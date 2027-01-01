@@ -63,3 +63,30 @@ test('stance correction requires visible stillness and a translating flat sole',
   for (const trial of [run(false, 'slide'), run(true, 'pivot'), run(true, 'air')])
     assert.deepEqual(trial.rows, trial.before)
 })
+
+test('a planted shoe releases smoothly near full knee extension', () => {
+  const {rows, before} = sequence(true, (i, p) => {
+    for (const j of [27, 29, 31]) p[j]!.x += .24 * Math.min(i / 12, 1)
+    // A translating leg with constant bend. The ankle anchor would
+    // pull past full reach, then suddenly let go on release.
+    for (const [j, angle] of [[25, .11], [23, .43]] as const) {
+      const length = rest[j]!.distanceTo(rest[j + 2]!)
+      const a = p[j + 2]!
+      p[j]!.set(a.x + length * Math.sin(angle), a.y + length * Math.cos(angle), a.z)
+    }
+  })
+  const flex = rows.map(p => p[25]!.clone().sub(p[23]!).angleTo(p[27]!.clone().sub(p[25]!)))
+  const delta = flex.slice(2).map((v, i) => Math.abs(v - 2 * flex[i + 1]! + flex[i]!))
+  assert.ok(rows[12]![27]!.x < before[12]![27]!.x - .04)
+  assert.ok(Math.max(...delta) < .04, 'knee velocity spikes on anchoring or release')
+  assert.deepEqual(rows[30], before[30])
+})
+
+test('a corroborated small slide is caught before heel lift without holding back the step', () => {
+  const {rows, before} = sequence(true, (i, p) => {
+    for (const j of [27, 29, 31]) p[j]!.x += .14 * Math.min(i / 12, 1)
+    if (i > 12) p[29]!.y += .1 * Math.min((i - 12) / 4, 1)
+  })
+  assert.ok(rows[12]![27]!.distanceTo(rows[0]![27]!) < .06)
+  assert.deepEqual(rows[24], before[24])
+})

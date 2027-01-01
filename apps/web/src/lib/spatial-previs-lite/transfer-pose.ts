@@ -136,6 +136,15 @@ export function prepareTransfer(clip: TransferClip, {rest,neutral}: Pick<Binding
     joints[33]=hip
     const flex=clamp((1-heads[i]!.up.y)*.32,0,.32)
     const lumbar=up.clone().lerp(new Vector3(0,1,0),flex).normalize()
+    if(neutral){
+      // Preserve the pelvis-to-chest bearing while sharing side flexion
+      // across the waist. Cap the hinge when the head folds into a bow.
+      const side=pelvis.clone().projectOnPlane(up).normalize()
+      const lean=clamp(.16*up.dot(pelvis)-.10*up.dot(across),-.10,.10)
+      lumbar.addScaledVector(side,-lean).normalize()
+      const arc=up.angleTo(lumbar)
+      if(arc>.26) lumbar.lerp(up,1-.26/arc).normalize()
+    }
     const upper=up.clone().multiplyScalar(spine).addScaledVector(lumbar,-bone(33,34)).normalize()
     joints[34]=hip.clone().addScaledVector(lumbar,bone(33,34))
     const chest=joints[35]=joints[34].clone().addScaledVector(upper,bone(34,35))
