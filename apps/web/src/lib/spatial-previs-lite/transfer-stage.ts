@@ -148,19 +148,53 @@ const bodyFragment = bodyShadows + `
   varying float materialId;
   uniform sampler2D depthMap;
   uniform vec2 viewport;
-  float ambient(vec3 normal, float z) {
-    vec2 uv=gl_FragCoord.xy/viewport, dir=vec2(.6,.8);
-    float amount=0.;
-    for(int i=0;i<24;i++){
-      float t=(float(i)+.5)/24.;
-      vec2 delta=dir*(.012+.36*t*t);
-      vec2 code=texture2D(depthMap,uv+delta*vec2(.5625,1.)/framing.z).rg;
-      vec3 v=vec3(delta,(code.x+code.y/255.-.5)*32.-z);
-      float d2=dot(v,v);
-      amount+=max(0.,dot(normal,v)*inversesqrt(d2)-.09)/(1.+d2*17.);
+  float relief(vec2 uv, float z) {
+    vec2 p=texture2D(depthMap,uv).rg;
+    return (p.x+p.y/255.-.5)*32.-z;
+  }
+  // Fit a local plane in view space across triangles of the deformed cloth.
+  // Reject depth jumps at crossed limbs and keep the skin normal when the
+  // samples are nearly collinear or already agree with the small folds.
+  vec3 clothNormal(vec3 normal, float z) {
+    vec2 uv=gl_FragCoord.xy/viewport;
+    vec2 dir=vec2(.6,.8);
+    vec2 g=vec2(0.);
+    vec3 h=vec3(0.);
+    for(int i=0;i<10;i++){
+      float t=(float(i)+.5)/10.;
+      vec2 d=dir*(.013+t*t*.042);
+      float dz=relief(uv+d*vec2(.5625,1.)/framing.z,z);
+      float w=1.-smoothstep(.014,.078,abs(dz));
+      w/=dot(d,d)+dz*dz*.21;
+      g+=w*d*dz;
+      h+=w*d.xxy*d.xyy;
       dir=spin*dir;
     }
-    return min(.48,amount*.069);
+    float det=h.x*h.z-h.y*h.y;
+    vec2 grad=mat2(h.z,-h.y,-h.y,h.x)*g;
+    vec3 slope=normalize(vec3(-grad,max(det,.0001)));
+    float k=smoothstep(.85,5.6,det)*(1.-smoothstep(.86,.99,dot(normal,slope)));
+    return normalize(mix(normal,slope,k*.81));
+  }
+  float ambient(vec3 normal, float z, float cloth) {
+    vec2 uv=gl_FragCoord.xy/viewport, dir=vec2(.6,.8);
+    // Give fabric a short, fine contact shadow. Offset the spiral per
+    // pixel so adjacent fingers do not stamp copies onto the trousers.
+    if(cloth>.5) {
+      float angle=.46*fract(dot(gl_FragCoord.xy,vec2(.754878,.56984)));
+      dir=vec2(cos(angle),sin(angle));
+    }
+    int samples=cloth>.5 ? 40 : 24;
+    float amount=0.;
+    for(int i=0;i<samples;i++){
+      float t=(float(i)+.5)/float(samples);
+      vec2 delta=dir*(.012+mix(.36,.24,cloth)*t*t);
+      vec3 v=vec3(delta,relief(uv+delta*vec2(.5625,1.)/framing.z,z));
+      float d2=dot(v,v);
+      amount+=(1.-cloth*.58*t*t)*max(0.,dot(normal,v)*inversesqrt(d2)-.09)/(1.+d2*17.);
+      dir=spin*dir;
+    }
+    return min(.48,amount*(1.656/float(samples)));
   }
   void main() {
     if(pass==1) {
@@ -180,11 +214,12 @@ const bodyFragment = bodyShadows + `
     // Correct the skin normal for the displaced cloth without revealing
     // the triangulation on a stretched knee or a sleeve seen edge-on.
     float cloth=abs(materialId-1.5)<.6?1.:0.;
-    vec3 face=cross(dFdx(point),dFdy(point));
-    face*=inversesqrt(max(dot(face,face),1.e-20));
-    N=normalize(mix(N,face,.16*cloth*smoothstep(.10,.50,dot(face,N))));
     vec3 V=vec3(N.x,N.y*.98712-N.z*.16,N.z*.98712+N.y*.16);
-    float ao=ambient(V,z), occ=shade(point+N*.029);
+    if(cloth>.5) {
+      V=clothNormal(V,z);
+      N=vec3(V.x,V.y*.98712+V.z*.16,V.z*.98712-V.y*.16);
+    }
+    float ao=ambient(V,z,cloth), occ=shade(point+N*.029);
     float l=dot(N,normalize(vec3(-.81,.68,.51))), r=dot(N,normalize(vec3(.89,.42,.47)));
     float key=.5*(l+sqrt(l*l+.10)), fill=.5*(r+sqrt(r*r+.16));
     float edge=max(0.,dot(N,normalize(vec3(-.78,.82,-.55))));
@@ -248,7 +283,7 @@ function framing(take: Vector3[][]) {
 }
 
 export function studioRenderer(canvas: HTMLCanvasElement, geometry: BufferGeometry, rest: Vector3[], take: Vector3[][]) {
-  const track=skinTrack(rest,take), cloth=clothTrack(take)
+  const track=skinTrack(rest,take,true), cloth=clothTrack(take)
   const renderer=new WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true})
   renderer.setSize(1920,1080,false)
   renderer.setClearColor(0,0)

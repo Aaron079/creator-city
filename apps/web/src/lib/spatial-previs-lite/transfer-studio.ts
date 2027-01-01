@@ -1,7 +1,7 @@
 import { dancerRest, halfFrames, settleShoes, shoeLift, stabilizeShoulders, studioGeometry } from './transfer-figure'
 import { studioRenderer } from './transfer-stage'
 import { alignClasp, refineWeight } from './transfer-weight'
-import { captureTransfer, locateTemplate } from './transfer-capture'
+import { captureTransfer, locateTemplate, type TransferClip } from './transfer-capture'
 import { exportTransfer } from './transfer-export'
 import { prepareTransfer } from './transfer-pose'
 import { transferRenderer } from './transfer-render'
@@ -10,6 +10,7 @@ import { bindTemplate, registeredPose } from './transfer-template'
 export type TransferStudio = {
   fps: number
   count: number
+  review?: TransferClip['review']
   seek: (index: number) => void
   dispose: () => void
   exportMp4: (signal: AbortSignal, onProgress: (fraction: number) => void) => Promise<Blob>
@@ -34,7 +35,7 @@ export async function openTransfer(canvas: HTMLCanvasElement, image: File | unde
     const poses=halfFrames(take,rest)
     settleShoes(geometry,rest,poses)
     const renderer=studioRenderer(canvas,geometry,rest,poses)
-    return playback(canvas,poses.length,clip.fps*2,renderer,onProgress)
+    return { ...playback(canvas,poses.length,clip.fps*2,renderer,onProgress), review: clip.review }
   }
   const url = URL.createObjectURL(image)
   const source = new Image()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { captureTransfer, locateTemplate, transferFrames } from './transfer-capture'
+import { captureTransfer, locateTemplate, reviewRanges, transferFrames } from './transfer-capture'
 
 function actor(x = .5) {
   return Array.from({ length: 33 }, (_, i) => ({
@@ -152,4 +152,18 @@ test('a rejected upload identifies the problem time for trimming',()=>{
   const valid=Array.from({length:30},()=>[actor()])
   assert.throws(()=>transferFrames([...valid,[actor(),actor(.7)]],1280,720,'studio'),/1\.00 秒.*多人/)
   assert.throws(()=>transferFrames([...valid,...Array(8).fill([]),[actor()]],1280,720,'studio'),/1\.00 秒.*遮挡/)
+})
+
+test('flag sustained unreliable limbs at capture time and ignore brief occlusions', () => {
+  const samples = Array.from({ length: 90 }, () => [actor()])
+  for (const [i, [row]] of samples.entries()) {
+    if (i < 7) row![16]!.visibility = .1
+    if (i >= 15 && i < 30) row![15]!.visibility = .15
+    if (i >= 45) row![27]!.y = 1.1
+  }
+  assert.deepEqual(reviewRanges(samples), [
+    { part: '手腕', start: .5, end: 1 },
+    { part: '脚部', start: 1.5, end: 3 },
+  ])
+  assert.deepEqual(reviewRanges(samples.slice(0, 14)), [])
 })

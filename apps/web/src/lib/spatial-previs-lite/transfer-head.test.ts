@@ -116,3 +116,16 @@ test('lifting the face out of a fold follows the returning nose even while shoul
   const { up } = headTrack([p])[0]!
   assert.ok(up.y > .2 && up.z > .7)
 })
+
+test('rolling a lowered head keeps the yaw of a visible nose', () => {
+  for (const side of [-1, 1]) {
+    const p = pose(.4 * side, .98)
+    for (const [left, right] of [[7, 8], [2, 5]] as const) {
+      p[left]!.y -= .035 * side
+      p[right]!.y += .035 * side
+    }
+    const { right, up } = headTrack([p])[0]!
+    const forward = right.clone().cross(up)
+    assert.ok(forward.x * side > .04 && forward.y < -.6)
+  }
+})

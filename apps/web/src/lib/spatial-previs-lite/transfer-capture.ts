@@ -2,11 +2,33 @@ import { loadDetector, localPoseModel } from './pose-video'
 import { seek } from './reference-video'
 
 export type TransferPoint = { x: number; y: number; z: number }
-export type TransferClip = { fps: number; width: number; height: number; frames: TransferPoint[][] }
+type ReviewRange = { part: string; start: number; end: number }
+export type TransferClip = { fps: number; width: number; height: number; frames: TransferPoint[][]; review?: ReviewRange[] }
 type TransferTarget = 'template' | 'studio'
 type Mark = TransferPoint & { visibility: number }
 const fps = 30
 const maxGap = 7
+
+// Surface the longest uncertain interval per limb pair before interpolation.
+export function reviewRanges(samples: Mark[][][]) {
+  const ranges: ReviewRange[] = []
+  for (const [part, first] of [['手腕', 15], ['脚部', 27]] as const) {
+    let start = 0, longest = 0, end = 0
+    for (const [i, [row]] of samples.entries()) {
+      const clear = [first, first + 1].every(j => {
+        const p = row?.[j]
+        return p && p.visibility >= .35 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
+      })
+      if (clear) start = i + 1
+      if (i + 1 - start > longest) {
+        end = i + 1
+        longest = end - start
+      }
+    }
+    if (longest >= .4 * fps) ranges.push({ part, start: (end - longest) / fps, end: end / fps })
+  }
+  return ranges.sort((a, b) => a.start - b.start)
+}
 
 async function detectorFor(projectId: string, signal: AbortSignal, mode: 'IMAGE' | 'VIDEO', target: TransferTarget = 'template') {
   signal.throwIfAborted()
@@ -275,7 +297,7 @@ export async function captureTransfer(file: File, signal: AbortSignal, onProgres
     signal.throwIfAborted()
     const frames = transferFrames(samples, width, height, target)
     onProgress(1)
-    return { width, height, fps, frames }
+    return { width, height, fps, frames, review: reviewRanges(samples) }
   } finally {
     video.removeAttribute('src')
     video.load()

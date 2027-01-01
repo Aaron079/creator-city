@@ -85,8 +85,14 @@ export function headTrack(frames: Vector3[][]): { up: Vector3; right: Vector3 }[
     tilt += (bearing - tilt) * recovery
     if (confidence < .1) tilt = 0
     const forward = new Vector3(Math.sin(turn), 0, Math.cos(turn))
-    const right = new Vector3(forward.z, 0, -forward.x).applyAxisAngle(forward, roll)
-    return { right, up: forward.cross(right).applyAxisAngle(right, tilt), confidence, fold: Math.max(fold, recovery) }
+    // Roll around the pitched gaze. Rolling before a deep nod can turn
+    // the nose across the centre line even when the bearing is unchanged.
+    const right = new Vector3(forward.z, 0, -forward.x)
+    const up = forward.cross(right).applyAxisAngle(right, tilt)
+    const gaze = right.clone().cross(up)
+    right.applyAxisAngle(gaze, roll)
+    up.applyAxisAngle(gaze, roll)
+    return { right, up, confidence, fold: Math.max(fold, recovery) }
   })
   // Bridge short landmark dropouts along the shortest rotation, including
   // turns across the rear view. Long gaps retain the torso fallback.

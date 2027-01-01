@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import type { TransferClip } from './transfer-capture'
 
 const unit = (x: number) => Math.min(1, Math.max(0, x))
@@ -31,7 +31,7 @@ function headings(angles: number[], sigma: number) {
 
 // A local rise in both soles needs a simultaneous rise in the trunk. This
 // rejects toe flicks and perspective drift without gluing jumps to the ground.
-function flight(floor: number[], torso: number[], fps: number, leg: number) {
+function flight(soles: number[][], floor: number[], torso: number[], fps: number, leg: number) {
   const radius = Math.round(fps * .36)
   const valley = floor.map((_, i) => Math.min(...floor.slice(Math.max(0, i - radius), i + radius + 1)))
   const height = floor.map((y, i) => {
@@ -41,7 +41,10 @@ function flight(floor: number[], torso: number[], fps: number, leg: number) {
   const peak = height.map((v, i) => {
     const lo = Math.max(0, i - radius), hi = Math.min(floor.length, i + radius + 1)
     const trunk = torso[i]! - Math.max(Math.min(...torso.slice(lo, i + 1)), Math.min(...torso.slice(i, hi)))
-    return unit((v / leg - .05) / .025) * unit((trunk / leg - .025) / .04)
+    // In a passing step the lower sole can move up while the higher sole
+    // remains planted. Check both feet for elevation above their own minima.
+    const lift = Math.min(...soles.map(y => y[i]! - Math.min(...y.slice(lo, hi))))
+    return unit((lift / leg - .035) / .025) * unit((v / leg - .05) / .025) * unit((trunk / leg - .025) / .04)
   })
   const spread = Math.round(.18 * fps)
   return height.map((v, i) => v * Math.max(...peak.slice(Math.max(0, i - spread), i + spread + 1)))
@@ -76,7 +79,7 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
     return track.map((heel, i) => Math.min(heel, toe[i]!))
   })
   const floor = soles[0]!.map((v, i) => Math.min(v, soles[1]![i]!))
-  const air = flight(floor, core, fps, leg)
+  const air = flight(soles, floor, core, fps, leg)
   const top = take.map(() => Infinity)
   const preferred = take.map(() => Infinity)
   const left = y(27), right = y(28)
@@ -109,6 +112,29 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       depth > .12 * leg && Math.abs(thigh(j)) < .2 * leg &&
       Math.abs(thigh(1 - j)) < .46 * leg && Math.min(shin(0), shin(1)) > .28 * leg)
   }), seconds(.13))
+  // A far foot can stay higher on screen throughout a staggered stance.
+  // Require persistent depth separation and little lateral or vertical travel.
+  const staggered = take.map(() => 0)
+  for (const j of [0, 1]) {
+    const x = tracks[j]!, y = soles[j]!
+    const holds = y.map((v, i) => {
+      const gap = (v - floor[i]!) / leg
+      const a = Math.max(0, i - radius), b = Math.min(y.length - 1, i + radius)
+      return gap > .012 && gap < .21 && Math.abs(x[b]! - x[a]!) < .065 * leg && Math.abs(y[b]! - y[a]!) < .07 * leg
+    })
+    for (let i = 0; i < holds.length;) {
+      if (!holds[i]) { i++; continue }
+      const start = i
+      while (holds[i]) i++
+      if (i - start < fps) continue
+      // A foot that lifted into a hold should remain up.
+      const before = Math.max(0, start - half)
+      const entered = Math.min(i - 1, start + Math.round(.25 * fps))
+      if (start && y[entered]! - Math.max(floor[entered]!, Math.min(...y.slice(before, start))) > .08 * leg) continue
+      const depth = frames.slice(start, i).map(p => (p[27 + j]!.z - p[28 - j]!.z) * .36 * width / scale)
+      if (median(depth) > .08 * leg) staggered.fill(1, start, i)
+    }
+  }
   // A future step should not unlock the previous stance half a second early.
   const release = Math.round(.25 * fps)
   const still = smooth(quiet.map((_, i) => {
@@ -122,10 +148,50 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
     const a = Math.max(0, i - radius), b = Math.min(left.length - 1, i + radius)
     const travel = Math.hypot(.5 * (x[b]! - x[a]!), y[b]! - y[a]!)
     const bent = Math.max(...seated.slice(Math.max(0, i - release), i + release + 1))
-    return Math.max(standing, unit((bent - .45) / .3) * unit((.2 - travel / leg) / .09))
+    return Math.max(standing, staggered[i]!, unit((bent - .45) / .3) * unit((.2 - travel / leg) / .09))
   }), seconds(.06))
+  // During staggered support a quick step by the nearer shoe can stay
+  // below the far shoe in projection. Look for a local rise in that shoe
+  // together with its ankle, discounting any common heel movement.
+  const nearLift = soles.map((foot, j) => smooth(foot.map((v, i) => {
+    const span = Math.round(.25 * fps)
+    if (!staggered[i] || v !== floor[i] || i < span || i + span >= foot.length) return 0
+    const rise = (signal: number[]) => signal[i]! - .5 * (signal[i - span]! + signal[i + span]!)
+    const tap = Math.min(rise(foot), rise(j ? right : left), rise(heels[j]!) - rise(heels[1-j]!))
+    return tap * unit((tap / leg - .02) / .02)
+  }), seconds(.04)))
+  // A far shoe can slide on its toe at a rapid change of support.
+  // Look for the opposite ankle passing it and lifting a moment later.
+  const sliding = tracks.map((x, j) => {
+    const foot = soles[j]!, near = tracks[1 - j]!
+    const transfer = x.map((_, i) => {
+      const lo = Math.max(0, i - radius), hi = Math.min(x.length - 1, i + radius)
+      const ahead = Math.min(x.length - 1, i + release)
+      return Math.abs(x[hi]! - x[lo]!) < .085 * leg && Math.abs(near[hi]! - near[lo]!) > .22 * leg &&
+        soles[1 - j]![ahead]! - foot[ahead]! > .075 * leg
+    })
+    const votes = foot.map((v, i) => {
+      const depth = (frames[i]![27 + j]!.z - frames[i]![28 - j]!.z) * .36 * width / scale
+      const travel = Math.abs(x[Math.min(i + radius, foot.length - 1)]! - x[Math.max(0, i - radius)]!)
+      return travel < .23 * leg && depth > .28 * leg && v > floor[i]! &&
+        v - floor[i]! < .23 * depth && heels[j]![i]! - v > .1 * leg &&
+        transfer.slice(Math.max(0, i - radius), i + 2 * release).some(Boolean)
+    })
+    for (let i = 0; i < votes.length;) {
+      if (!votes[i]) { i++; continue }
+      const start = i
+      while (votes[i]) i++
+      if (i - start < .15 * fps) votes.fill(false, start, i)
+      else {
+        const end = Math.min(i + release, foot.length)
+        while (i < end && foot[i]! > floor[i]! && foot[i]! - floor[i]! < .09 * leg) votes[i++] = true
+      }
+    }
+    return votes
+  })
   const clearance = soles[0]!.map((v, i) => {
     const d = v - soles[1]![i]!
+    if (sliding[d > 0 ? 0 : 1]![i]) return 0
     // Require a matching ankle cue on low lifts. A planted toe can move
     // vertically on screen during a turn even if the heel stays down.
     const ankle = Math.sign(d) * (left[i]! - right[i]!)
@@ -211,7 +277,7 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
     const x = anchor(take.map(p => p[ankle]!.x), .05, observed)
     const depth = anchor(take.map(p => p[ankle]!.z), .18, vertical)
     // Maintain independent support anchors through a change of leading foot.
-    for (const [i, lift] of riseTrack.entries()) riseTrack[i] = lift * (1 - still[i]!)
+    for (const [i, lift] of riseTrack.entries()) riseTrack[i] = lift * (1 - still[i]!) + nearLift[j]![i]!
     const heading = headings(take.map(p => Math.atan2(
       p[toe]!.x - p[ankle]!.x, p[toe]!.z - p[ankle]!.z,
     )), seconds(.104))
@@ -377,19 +443,65 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   for (const [i, p] of take.entries()) {
     const shift = clamp(i, changes[i]! + push[i]! / cost[i]!) * support[i]!
     if (!shift) continue
+    residual[i]! -= .85 * shift
     for (let k = 0; k < p.length; k++) if (k < 25 || k > 32) p[k]!.y += shift
     for (const { hip, knee, ankle, a, b, poles } of legs)
       bend(p[hip]!, p[knee]!, p[ankle]!, poles[i]!, a, b)
   }
+  // Between contacts move the body as a unit. Match the filmed impulse
+  // relative to the two grounded poses, preserving the solved leg lengths.
+  for (let i = 1; i < take.length;) {
+    if (air[i]! <= .005 * leg) { i++; continue }
+    const start = i - 1
+    while (i < take.length && air[i]! > .005 * leg) i++
+    if (i === take.length) break
+    for (let j = start + 1; j < i; j++) {
+      const w = (j - start) / (i - start)
+      const diff = residual[j]! - ((1 - w) * residual[start]! + w * residual[i]!)
+      const bound = air[j]! * .65
+      const shift = bound * Math.tanh(diff / bound)
+      for (const v of take[j]!) v.y += shift
+    }
+  }
 }
 
-// Only hold a clasp when the projected fingers and wrists stay together.
-// Brief crossovers and hands separated in depth keep their original arcs.
 export function alignClasp(clip: TransferClip, rest: Vector3[], take: Vector3[][]) {
   const { frames, width, height, fps } = clip
   const torso = median(frames.map(p => Math.hypot(
     (p[11]!.x - p[23]!.x) * width, (p[11]!.y - p[23]!.y) * height,
   )))
+  // Resolve near-side palm contacts before clasping. An image-space hand
+  // on the thigh can otherwise disappear into the thicker studio trousers.
+  const view = new Vector3(0, .16, Math.sqrt(1 - .16 ** 2))
+  for (const side of [0, 1]) {
+    const radius = rest[23 + side]!.distanceTo(rest[25 + side]!) * .31
+    const pressure = take.map((p, i) => {
+      const hip = p[23 + side]!, thigh = p[25 + side]!.clone().sub(hip)
+      const frame = frames[i]!
+      const depth = (frame[23 + side]!.z - frame[15 + side]!.z) * width
+      const front = unit((depth / torso - .08) / .28)
+      if (!front) return 0
+      const correction = (joint: number) => {
+        const radial = p[joint + side]!.clone().sub(hip)
+        radial.addScaledVector(thigh, -unit(radial.dot(thigh) / thigh.lengthSq()))
+        const d = radial.dot(view), margin = radius ** 2 - radial.lengthSq()
+        return margin > 0 ? Math.sqrt(d * d + margin) - d : 0
+      }
+      return front * Math.min(radius * 1.3, Math.max(correction(15), correction(17)))
+    })
+    const shifts = smooth(pressure, fps * .055)
+    for (const [i, p] of take.entries()) {
+      const shift = shifts[i]!
+      if (shift < .001) continue
+      const shoulder = p[11 + side]!, wrist = p[15 + side]!
+      const axis = wrist.clone().sub(shoulder)
+      const goal = axis.clone().addScaledVector(view, shift)
+      const turn = new Quaternion().setFromUnitVectors(axis.normalize(), goal.normalize())
+      for (const joint of [13, 15, 17])
+        p[joint + side]!.sub(shoulder).applyQuaternion(turn).add(shoulder)
+    }
+  }
+  // Hold a clasp only when fingers and wrists stay together in depth as well.
   const close = frames.map(p => {
     const gap = (k: number) => new Vector3().subVectors(
       new Vector3(p[k]!.x, p[k]!.y, p[k]!.z), new Vector3(p[k + 1]!.x, p[k + 1]!.y, p[k + 1]!.z),

@@ -256,6 +256,16 @@ export default function MotionTransfer({ projectId, onClose }: Props) {
             <button type="button" onClick={() => job.current?.abort()}>取消</button></>}
         </div>}
         {error && <p role="alert">{error}</p>}
+        {!!studio?.review?.length && <>
+          <p>以下片段跟踪不稳，点击对照原片。</p>
+          {studio.review.map(({ part, start, end }) =>
+            <button key={part} type="button" disabled={!!busy} onClick={() => {
+              setView('video')
+              seek(Math.round(start * studio.fps))
+            }}>
+              <Film size={14} />{part} · {start.toFixed(1)}–{end.toFixed(1)} 秒
+            </button>)}
+        </>}
         <div className={css.storage}>
           <button type="button" disabled={!owner || !canRun} onClick={() => saveLocal(false)}><Save size={14} />保存到本机</button>
           <button type="button" disabled={!owner || !saved || !!busy} onClick={() => saveLocal(true)}><Trash2 size={14} />清除</button>

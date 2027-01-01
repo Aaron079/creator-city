@@ -50,11 +50,47 @@ export function moveRig(rest: Vector3[], pose: Vector3[]) {
   })
 }
 
+// The studio bind has a supinated right palm. When both hands brace on
+// the front of the thighs, roll it inward. Ignore brief passes and leave
+// lifted wrists, hand positions and all non-studio bindings alone.
+function braceTrack(take:Vector3[][], turns:Quaternion[]) {
+  const contact=take.map((p,i)=>{
+    const across=direction(p,24,23)
+    return [0,1].every(j=>{
+      const hip=p[23+j]!, leg=p[25+j]!.clone().sub(hip)
+      const tip=p[17+j]!.clone().sub(hip), along=tip.dot(leg)/leg.lengthSq()
+      if(along<.07 || along>1) return false
+      tip.addScaledVector(leg,-along)
+      if(tip.length()>.44*leg.length()) return false
+      const front=leg.clone().cross(across).normalize()
+      if(tip.normalize().dot(front)<.65 || direction(p,15+j,17+j).dot(leg.normalize())<.55) return false
+      return !j || new Vector3(.33,0,.94).applyQuaternion(turns[i]!).dot(tip)>.25
+    })
+  })
+  for(let i=0;i<contact.length;){
+    if(!contact[i]) { i++; continue }
+    const start=i
+    while(contact[i]) i++
+    if(i-start<12) contact.fill(false,start,i)
+  }
+  return contact.map((_,i)=>{
+    let sum=0,count=0
+    for(let k=Math.max(0,i-16);k<=Math.min(i+16,contact.length-1);k++){
+      const weight=17-Math.abs(k-i)
+      if(contact[k]) sum+=weight
+      count+=weight
+    }
+    return sum/count
+  })
+}
+
 // When the elbow folds nearly back on itself, the shortest rotation flips
 // between two solutions. Unwrap the axial roll over the take and distribute
 // it in time without moving either endpoint. Precompute for random seeks.
-export function skinTrack(rest:Vector3[],take:Vector3[][]){
+export function skinTrack(rest:Vector3[],take:Vector3[][],studio=false){
   const frames=take.map(p=>moveRig(rest,p))
+  const hand=chains.findIndex(([a])=>a===16)
+  const brace=studio ? braceTrack(take,frames.map(row=>row[hand]!.turn)) : undefined
   for(const [j,[a,b]] of chains.entries()){
     if(a<13||a>16) continue
     const axes=take.map(p=>direction(p,a,b))
@@ -72,7 +108,8 @@ export function skinTrack(rest:Vector3[],take:Vector3[][]){
         sum+=weight*roll[k]!;count+=weight
       }
       const joint=frames[i]![j]!
-      joint.turn.premultiply(new Quaternion().setFromAxisAngle(axes[i]!,sum/count-roll[i]!))
+      const inward=(brace?.[i]??0)*(a===16 ? 2.4 : a===14 ? 1.15 : 0)
+      joint.turn.premultiply(new Quaternion().setFromAxisAngle(axes[i]!,sum/count-roll[i]!-inward))
       const t=take[i]![a]!.clone().sub(rest[a]!.clone().applyQuaternion(joint.turn))
       joint.dual.set(t.x*.5,t.y*.5,t.z*.5,0).multiply(joint.turn)
     }

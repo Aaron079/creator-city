@@ -118,6 +118,20 @@ test('studio proportions use a fixed head, fitted waist and tapered trousers wit
   assert.ok(band(1,166)>160 && band(1,166)<171)
   assert.ok(band(2,-620)>132 && band(2,-620)<150)
   assert.ok(band(2,-620)<band(2,-400))
+  // The back panel must still have a seam without the deep notch that
+  // becomes visible in profile as the knees fold under the dancer.
+  const backDepth=(min:number,max:number)=>{
+    let total=0, count=0
+    for(let i=0;i<p.count;i++) {
+      const x=Math.abs(p.getX(i))*300, y=p.getY(i)*300, z=p.getZ(i)*300
+      if(surface.getX(i)!==2 || x<min || x>=max || y<=-115 || y>=-102 || z>=-36) continue
+      total-=z
+      count++
+    }
+    return total/count
+  }
+  const seam=backDepth(0,2), panel=backDepth(9,24)
+  assert.ok(seam>panel*.75 && seam<panel)
   mesh.computeBoundingBox()
   assert.ok(Math.abs(mesh.boundingBox!.min.y*300+704)<.01)
   mesh.dispose()

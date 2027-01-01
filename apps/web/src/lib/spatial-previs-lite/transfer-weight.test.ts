@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector3 } from 'three'
-import { refineWeight } from './transfer-weight'
+import { alignClasp, refineWeight } from './transfer-weight'
 
 const rest = Array.from({ length: 38 }, () => new Vector3())
 for (const j of [0, 1]) {
@@ -322,4 +322,113 @@ test('level soles can slide sideways during an angled squat', () => {
     }
   })
   assert.ok(take[24]![28]!.x + .15 < take[40]![28]!.x)
+})
+
+test('a trailing shoe stays planted when a step towards the lens changes the apparent floor', () => {
+  for (const side of [0, 1]) {
+    const take = solve((row, i) => {
+      const approach = Math.min(1, Math.max(0, (i - 6) / 12))
+      for (const k of [27, 29, 31]) {
+        row[k + side]!.z += .5 * approach
+        row[k + side]!.y -= .31 * approach
+      }
+    })
+    const lift = take.map(p => Math.min(p[30 - side]!.y, p[32 - side]!.y))
+    assert.ok(Math.max(...lift.slice(20)) < .02)
+  }
+})
+
+test('stepping over a planted far foot cannot be mistaken for a jump', () => {
+  const take = solve((row, i) => {
+    const step = Math.max(0, 1 - ((i - 30) / 8) ** 2)
+    for (const k of [11, 12, 23, 24, 33, 35]) row[k]!.y += .16 * step
+    for (const k of [27, 29, 31]) {
+      row[k]!.x -= Math.max(0, Math.min(1, (i - 22) / 16))
+      row[k]!.y += .34 * step
+      row[k + 1]!.z -= .55
+      row[k + 1]!.y += .27
+    }
+  })
+  assert.ok(take.every(p => Math.min(...p.slice(29, 33).map(v => v.y)) < .01))
+})
+
+test('a travelling jump preserves the filmed impulse in the tilted output view', () => {
+  const take = solve((row, i) => {
+    const jump = Math.max(0, 1 - ((i - 30) / 8) ** 2)
+    for (const p of row) {
+      p.y += .35 * jump
+      p.z += Math.max(0, Math.min(1, (i - 22) / 16))
+    }
+  })
+  const view = (p: Vector3[]) => Math.sqrt(1 - .16 ** 2) * p[33]!.y - .16 * p[33]!.z
+  assert.ok(Math.abs(view(take[30]!) - view(take[17]!) - .35) < .03)
+  assert.ok(take[30]![31]!.y > .25)
+})
+
+test('a deliberate backward lift remains raised during a held pose', () => {
+  const take = solve((row, i) => {
+    const lift = Math.max(0, Math.min(1, (i - 9) / 8))
+    for (const k of [27, 29, 31]) {
+      row[k]!.y += .29 * lift
+      row[k]!.z -= .42 * lift
+    }
+  })
+  assert.ok(take[50]![31]!.y > .23)
+})
+
+test('a visible hand clears the thigh without stretching or moving a hand behind it', () => {
+  const p = rest.map(v => v.clone())
+  p[13]!.set(.4, 2.55, .07)
+  p[15]!.set(.26, 2.02, .12)
+  p[17]!.set(.25, 1.76, .11)
+  p[16]!.set(-.7, 2.2, 0)
+  p[18]!.set(-.7, 1.9, 0)
+  const frame = p.slice(0, 33).map(({ x, y, z }) => ({ x: .5 + .15*x, y: .85 - .15*y, z: -.15*z/.36 }))
+  for (const front of [true, false]) {
+    const out = p.map(v => v.clone())
+    frame[15]!.z = front ? -.15 : .15
+    alignClasp({ width: 720, height: 720, fps: 30, frames: [frame] }, rest, [out])
+    for (const k of [11, 13, 15])
+      assert.ok(Math.abs(out[k]!.distanceTo(out[k+2]!) - p[k]!.distanceTo(p[k+2]!)) < 1e-8)
+    if (front) assert.ok(out[17]!.z > .25)
+    else assert.deepEqual(out, p)
+  }
+})
+
+test('a quick step by the near shoe can remain below a planted far shoe in projection', () => {
+  for (const side of [0, 1]) {
+    const take = solve((row, i) => {
+      const tap = Math.max(0, 1 - ((i - 30) / 5) ** 2)
+      for (const k of [27, 29, 31]) {
+        row[k + side]!.y += .13 * tap
+        row[k + 1 - side]!.z -= .55
+        row[k + 1 - side]!.y += .27
+      }
+    })
+    const sole = (i: number, j: number) => Math.min(take[i]![29 + j]!.y, take[i]![31 + j]!.y)
+    assert.ok(sole(30, side) > .08 && sole(30, 1 - side) < .01)
+    assert.ok(sole(15, side) < .01 && sole(45, side) < .01)
+  }
+})
+
+test('a short rear toe support precedes a fast crossing step but preserves a raised foot without the exchange', () => {
+  for (const side of [0, 1]) for (const cross of [true, false]) {
+    const take = solve((row, i) => {
+      const pass = Math.max(0, Math.min(1, (i - 28) / 8))
+      const lift = Math.max(0, Math.min(1, (i - 35) / 5))
+      for (const k of [27, 29, 31]) {
+        if (i >= 16 && i <= 38) {
+          row[k + side]!.y += k === 31 ? .12 : .4
+          row[k + side]!.z -= .85
+        }
+        if (cross) {
+          row[k + 1 - side]!.x += .9 * pass
+          row[k + 1 - side]!.y += .55 * lift
+        }
+      }
+    })
+    const sole = (i: number) => Math.min(take[i]![29 + side]!.y, take[i]![31 + side]!.y)
+    if (cross) assert.ok(sole(30) < .015 && take[43]![32 - side]!.y > .4)
+    else assert.ok(sole(30) > .08)
+  }
 })

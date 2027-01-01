@@ -42,6 +42,13 @@ function tailorStudioMesh(mesh: BufferGeometry) {
       const waist=MathUtils.smoothstep(y,99,163)*(1-MathUtils.smoothstep(y,180,238))
       p.setX(i,x*(1-.064*waist)/300)
       p.setZ(i,z*(1-.032*waist)/300)
+    } else if(id===2 && z<0 && y>=-150 && y<-50) {
+      // Drape the rear panel across the seam, tapering to the original
+      // waistband and inseam so a deep bend cannot pull a sharp notch.
+      const t=-y
+      const panel=MathUtils.smoothstep(t,50,94)*(1-MathUtils.smoothstep(t,116,150))
+      const crease=(1-MathUtils.smoothstep(Math.abs(x),1,35))*MathUtils.smoothstep(-z,14,58)
+      p.setZ(i,MathUtils.lerp(z,-99+.35*(t-90),.44*panel*crease)/300)
     } else if(id===2 && y < -150) {
       const t=-y, u=(t-324.7)/327.25
       const taper=MathUtils.smoothstep(t,150,325)*(.049+.077*MathUtils.smoothstep(t,380,568))
