@@ -105,7 +105,8 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
     const depth = (p[27 + j]!.z - p[28 - j]!.z) * .36 * width / scale
     const thigh = (k: number) => (p[25 + k]!.y - p[23 + k]!.y) * height / scale
     const shin = (k: number) => (p[27 + k]!.y - p[25 + k]!.y) * height / scale
-    return Number(depth > .12 * leg && Math.abs(thigh(j)) < .2 * leg &&
+    return Number(Math.abs(soles[0]![i]! - soles[1]![i]!) > .12 * leg &&
+      depth > .12 * leg && Math.abs(thigh(j)) < .2 * leg &&
       Math.abs(thigh(1 - j)) < .46 * leg && Math.min(shin(0), shin(1)) > .28 * leg)
   }), seconds(.13))
   // A future step should not unlock the previous stance half a second early.

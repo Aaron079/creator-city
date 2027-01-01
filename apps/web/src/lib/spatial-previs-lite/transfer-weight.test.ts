@@ -310,3 +310,16 @@ test('a stable far shoe stays grounded when sitting at an angle, then releases f
     assert.ok(lift[49]! > .35)
   }
 })
+
+test('level soles can slide sideways during an angled squat', () => {
+  const take = solve((row, i) => {
+    for (const k of [11, 12, 23, 24, 33, 35]) row[k]!.y -= .78
+    for (const k of [25, 26]) row[k]!.setY(1.35).setZ(.65)
+    for (const k of [28, 30, 32]) {
+      row[k]!.z -= .45
+      row[k]!.y += .01
+      row[k]!.x += .11 * Math.sin(i * Math.PI / 16)
+    }
+  })
+  assert.ok(take[24]![28]!.x + .15 < take[40]![28]!.x)
+})
