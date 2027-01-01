@@ -46,6 +46,9 @@ export async function exportTransfer(
   })
   let bytes = 0, written = 0
   let failure: unknown
+  let resume: (() => void) | undefined
+  const wake = () => resume?.()
+  const fail = (error: unknown) => { failure = error; wake() }
   const encoder = new VideoEncoder({
     output(chunk, meta) {
       if (failure) return
@@ -54,20 +57,30 @@ export async function exportTransfer(
         if (bytes > MAX_ENCODED_BYTES) throw new RangeError('导出视频超出本地内存预算，已停止导出。')
         muxer.addVideoChunk(chunk, meta)
         written++
-      } catch (error) { failure = error }
+      } catch (error) { fail(error) }
     },
-    error(error) { failure = error },
+    error: fail,
   })
-  const close = () => { if (encoder.state !== 'closed') encoder.close() }
+  const useDequeue = 'ondequeue' in encoder
+  const close = () => {
+    wake()
+    if (encoder.state !== 'closed') encoder.close()
+  }
   const time = (i: number) => Math.round(i * 1_000_000 / fps)
   const keyInterval = Math.max(1, Math.round(fps * 2))
+  if (useDequeue) encoder.addEventListener('dequeue', wake)
   signal.addEventListener('abort', close)
   try {
     if (config === uhd) resize!(width, height)
     encoder.configure(config)
     for (let i = 0; i < count; i++) {
       while (encoder.encodeQueueSize >= 4 && !signal.aborted && !failure) {
-        await new Promise(resolve => setTimeout(resolve, 0))
+        // Background tabs can throttle timers long after WebCodecs has drained.
+        await new Promise<void>(resolve => {
+          resume = resolve
+          if (!useDequeue) setTimeout(resolve, 0)
+        })
+        resume = undefined
       }
       signal.throwIfAborted()
       if (failure) throw failure
@@ -91,6 +104,7 @@ export async function exportTransfer(
     signal.throwIfAborted()
     throw failure ?? error
   } finally {
+    if (useDequeue) encoder.removeEventListener('dequeue', wake)
     signal.removeEventListener('abort', close)
     close()
     if (config === uhd) resize!(preview.width, preview.height)

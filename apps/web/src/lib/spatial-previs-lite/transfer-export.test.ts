@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
+import { getEventListeners } from 'node:events'
 import test, { type TestContext } from 'node:test'
 import { exportTransfer } from './transfer-export'
 
 const canvas = { width: 1920, height: 1080 } as HTMLCanvasElement
 const noop = () => {}
 
-function mockEncoder(t: TestContext, bytes = 1) {
+function mockEncoder(t: TestContext, bytes = 1, legacy = false) {
   const { VideoFrame, VideoEncoder, EncodedVideoChunk } = globalThis
   t.after(() => { Object.assign(globalThis, { VideoFrame, VideoEncoder, EncodedVideoChunk }) })
   const frames: VideoFrameInit[] = []
@@ -20,18 +21,25 @@ function mockEncoder(t: TestContext, bytes = 1) {
     constructor(frame: Frame) { Object.assign(this, frame.timing) }
     copyTo() {}
   }
-  Object.assign(globalThis, { VideoFrame: Frame, EncodedVideoChunk: Chunk, VideoEncoder: class {
+  class Encoder extends EventTarget {
+    static current: Encoder
     static async isConfigSupported() { return { supported: true } }
     encodeQueueSize = 0
-    constructor(readonly init: VideoEncoderInit) {}
+    ondequeue = null
+    constructor(readonly init: VideoEncoderInit) {
+      super()
+      Encoder.current = this
+      if (legacy) Reflect.deleteProperty(this, 'ondequeue')
+    }
     configure() {}
     encode(frame: Frame) {
       this.init.output(new Chunk(frame) as unknown as EncodedVideoChunk, { decoderConfig: { codec: 'avc1.420028' } })
     }
     async flush() {}
     close() { closed.encoder = true }
-  } })
-  return { frames, closed }
+  }
+  Object.assign(globalThis, { VideoFrame: Frame, EncodedVideoChunk: Chunk, VideoEncoder: Encoder })
+  return { frames, closed, Encoder }
 }
 
 test('one minute at 30 fps seeks every frame once and uses consecutive microsecond boundaries', async t => {
@@ -104,3 +112,30 @@ test('a 1080p encoder still exports all studio frames',async t=>{
   await exportTransfer(canvas,3,60,noop,new AbortController().signal,noop,()=>assert.fail('unexpected resize'))
   assert.equal(frames.length,3)
 })
+
+for (const outcome of ['dequeue', 'abort', 'error', 'legacy']) {
+  test(`a full encoder queue resumes on ${outcome} and cleans up its listeners`, async t => {
+    const mock = mockEncoder(t, 1, outcome === 'legacy')
+    const timer = t.mock.method(globalThis, 'setTimeout')
+    const controller = new AbortController()
+    const file = exportTransfer(canvas, 6, 60, noop, controller.signal, () => {
+      const encoder = mock.Encoder.current
+      if (mock.frames.length !== 4) return
+      encoder.encodeQueueSize = 4
+      queueMicrotask(() => {
+        if (outcome === 'abort') return controller.abort()
+        if (outcome === 'error') return encoder.init.error(new DOMException('encoder failed'))
+        encoder.encodeQueueSize = 0
+        if (outcome === 'dequeue') encoder.dispatchEvent(new Event('dequeue'))
+      })
+    })
+    if (outcome === 'abort') await assert.rejects(file, { name: 'AbortError' })
+    else if (outcome === 'error') await assert.rejects(file, /encoder failed/)
+    else assert.equal((await file).type, 'video/mp4')
+    assert.equal(mock.closed.frames, outcome === 'abort' || outcome === 'error' ? 4 : 6)
+    assert.equal(mock.closed.encoder, true)
+    assert.equal(getEventListeners(mock.Encoder.current, 'dequeue').length, 0)
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
+    assert.equal(timer.mock.callCount(), outcome === 'legacy' ? 1 : 0)
+  })
+}
