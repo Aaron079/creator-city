@@ -1,5 +1,6 @@
 'use client'
 
+import MotionTransfer from './MotionTransfer'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Line } from '@react-three/drei/core/Line'
 import { OrbitControls } from '@react-three/drei/core/OrbitControls'
@@ -378,6 +379,7 @@ function SpatialPointInspector({ selection, state, onChange, onDelete }: {
 export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }: Props) {
   const [timeSec, setTimeSec] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [transferring, setTransferring] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [selection, setSelection] = useState<SpatialSelection>(null)
   const [placementMode, setPlacementMode] = useState<DragKind | null>(null)
@@ -497,6 +499,10 @@ export default function SpatialPrevisPanel({ state, onChange, onSave, onClose }:
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button type="button" disabled={isDragging} aria-haspopup="dialog"
+            className="h-9 rounded-lg border border-teal-100/20 bg-teal-100/10 px-3 text-[11px] font-medium text-teal-100 hover:bg-teal-100/20 disabled:opacity-40"
+            onClick={() => { setIsPlaying(false); setTransferring(true) }}>动作迁移</button>
+          {transferring && <MotionTransfer key={state.projectId} projectId={state.projectId} onClose={() => setTransferring(false)} />}
           <button type="button" onClick={onSave} className="h-9 rounded-lg border border-cyan-100/20 bg-cyan-100/[0.08] px-3 text-[11px] font-medium text-cyan-50 transition hover:bg-cyan-100/[0.14]">保存预演</button>
           <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-white/55 transition hover:bg-white/[0.07] hover:text-white" style={{ backgroundColor: 'transparent', color: 'rgba(255,255,255,.62)', border: 0 }} aria-label="关闭空间预演"><X size={17} /></button>
         </div>

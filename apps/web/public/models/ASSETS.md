@@ -16,3 +16,9 @@
   - `textures/sofa_02_nor_gl_1k.jpg` — `c97a359703a8ce1cee62cbd9dc4013b611d821afb7769810983b464ebc5d0cfe`
 
 The Quaternius Universal Base Characters Standard archive is not included. The official itch.io page marks Standard as free with optional support and lists the separate Source archive at $19.99, but the browser download did not produce a local file that could be inspected for the exact free model subset.
+
+## Pose Landmarker Lite
+
+`pose-landmarker-lite.task` is an unmodified copy of Google's [MediaPipe Pose Landmarker Lite, float16, v1](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task). See the [model documentation](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) and [maintainer's licensing note](https://github.com/google-ai-edge/mediapipe/issues/6355#issuecomment-5997480830). License text for distribution is in [pose-landmarker-LICENSE.txt](pose-landmarker-LICENSE.txt).
+
+SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`. The browser verifies this digest before loading the detector.

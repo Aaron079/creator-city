@@ -1,0 +1,94 @@
+.desk {
+  --mint: #75e2cb;
+  --dim: #9caebd;
+  --edge: #ffffff18;
+  color-scheme: dark;
+  color: #ecf3fa;
+  background: #11161c;
+  width: min(96vw, 1680px);
+  max-width: none;
+  height: min(94vh, 1080px);
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  box-shadow: 0 32px 90px #0007;
+  font: 13px/1.55 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.desk::backdrop { background: #06090edb; }
+.desk [hidden] { display: none; }
+.desk :is(h2,h3,figure,p) { margin: 0; }
+.desk h2 { font-size: 16px; font-weight: 600; }
+.desk h3 { font-size: 14px; font-weight: 550; }
+.desk :is(small,p,span,figcaption) { font-size: 12px; color: var(--dim); }
+.desk [role=alert] { color: #ffc5ae; overflow-wrap: anywhere; }
+.desk button,.views,.transport,.desk > header,.storage,.progress { display: flex; align-items: center; gap: 8px; }
+.desk button {
+  background: #ffffff0a;
+  color: #d3dee8;
+  cursor: pointer;
+  border: 0;
+  padding: 0 12px;
+  height: 35px;
+  border-radius: 9px;
+  justify-content: center;
+  font: inherit;
+  white-space: nowrap;
+}
+.desk button:enabled:hover,.file:hover { background: #ffffff12; }
+.desk button[aria-pressed=true] { color: var(--mint); background: #75e2cb17; }
+.desk button:disabled { opacity: .38; cursor: default; }
+.desk :focus-visible,.file:focus-within { outline: 2px solid var(--mint); outline-offset: 2px; }
+.desk .primary { color: #0d2625; background: var(--mint); font-weight: 650; }
+.desk .primary:enabled:hover { background: #9bf1dc; }
+.desk > header { height: 64px; padding: 0 20px; border-bottom: 1px solid var(--edge); gap: 14px; }
+.desk > header button:first-child { color: var(--dim); background: transparent; padding-left: 0; }
+.desk > header .primary,.views small { margin-left: auto; }
+.body { height: calc(100% - 65px); display: grid; grid-template-columns: clamp(246px,21vw,310px) minmax(0,1fr); }
+.desk aside,.preview { display: flex; flex-direction: column; padding: 20px; gap: 16px; min-height: 0; }
+.desk aside { border-right: 1px solid var(--edge); overflow-y: auto; }
+.desk aside > * { flex-shrink: 0; }
+.file {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  position: relative;
+  gap: 6px 10px;
+  padding: 15px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #ffffff05;
+}
+.file :is(span,svg),.progress span { color: var(--mint); }
+.file strong { font-weight: 550; }
+.file small { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.file input:disabled { cursor: default; }
+.storage,.progress { flex-wrap: wrap; }
+.storage { margin-top: auto; border-top: 1px solid var(--edge); padding-top: 15px; }
+.storage button { flex: auto; padding: 0 8px; }
+.storage p,.progress progress { width: 100%; }
+.progress span { margin-left: auto; }
+.progress progress,.transport input { accent-color: var(--mint); }
+.views { min-height: 35px; }
+.stage { flex: 1; display: flex; gap: 12px; min-height: 0; }
+.stage figure,.empty {
+  min-width: 0;
+  flex: 1;
+  position: relative;
+  background: #090d12;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.stage figcaption { position: absolute; top: 12px; left: 12px; z-index: 1; padding: 4px 10px; color: #ebf0f5; background: #0b111bbc; border-radius: 6px; }
+.stage :is(canvas,video,img) { display: block; width: 100%; height: 100%; object-fit: contain; }
+.empty { cursor: pointer; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 9px; }
+.empty:hover { background: #0c1419; box-shadow: inset 0 0 0 1px #75e2cb55; }
+.empty svg { color: var(--mint); margin-bottom: 8px; }
+.empty strong { font-size: 16px; font-weight: 550; }
+.transport button { width: 34px; padding: 0; }
+.transport button:nth-child(2) { color: var(--mint); }
+.transport input { min-width: 60px; flex: 1; margin: 0 12px; cursor: pointer; }
+.transport output { min-width: 108px; text-align: right; }
