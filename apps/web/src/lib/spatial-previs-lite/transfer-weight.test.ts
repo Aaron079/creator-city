@@ -152,3 +152,62 @@ test('the pelvis absorbs a rolling sole instead of adding a second accent to a p
   const rise=(p:number[])=>Math.abs(p[30]!-p[10]!)
   assert.ok(rise(corrected)<.5*rise(raw))
 })
+
+test('a short low step leaves the floor on its own beat and settles before the next step', () => {
+  const take = solve((row, i) => {
+    for (const j of [0, 1]) {
+      const lift = .16 * Math.max(0, 1 - ((i - 22 - 15 * j) / 6) ** 2)
+      for (const k of [27, 29, 31]) row[k + j]!.y += lift
+    }
+  })
+  for (const j of [0, 1]) {
+    const track = take.map(p => Math.min(p[29 + j]!.y, p[31 + j]!.y))
+    const beat = 22 + 15 * j
+    assert.ok(Math.abs(track.indexOf(Math.max(...track)) - beat) <= 1)
+    assert.ok(track[beat]! > .10)
+    assert.ok(track[beat + 6]! < .005 && track[beat - 6]! < .005)
+  }
+})
+
+test('a travelling hip does not drag the supporting foot in depth before toe-off', () => {
+  const take = solve((row, i) => {
+    for (const k of [11, 12, 23, 24, 33, 35]) {
+      row[k]!.y -= .2
+      row[k]!.z += .35 * Math.sin(i * Math.PI / 60)
+    }
+    for (const k of [27, 29, 31]) row[k]!.x += .5 * Math.min(1, Math.max(0, (i - 30) / 8))
+  })
+  assert.ok(Math.abs(take[30]![28]!.z - take[0]![28]!.z) < .006)
+  assert.ok(Math.abs(take[27]![27]!.x - take[0]![27]!.x) < .012)
+  assert.ok(take[41]![27]!.x - take[27]![27]!.x > .46)
+})
+
+test('a low two-foot hop retains flight, but a calf raise with planted toes does not', () => {
+  const jump = solve((row, i) => {
+    for (const p of row) p.y += .15 * Math.max(0, 1 - ((i - 30) / 6) ** 2)
+  })
+  const rise = solve((row, i) => {
+    for (const [k, p] of row.entries()) if (k !== 31 && k !== 32)
+      p.y += .15 * Math.max(0, 1 - ((i - 30) / 6) ** 2)
+  })
+  for (const k of [31, 32]) {
+    assert.ok(jump[30]![k]!.y > .10)
+    assert.ok(jump[38]![k]!.y < .005)
+    assert.ok(rise.every(p => p[k]!.y < .005))
+  }
+})
+
+test('slow grounded travel stays visible even below the instantaneous plant speed', () => {
+  const take = solve((row, i) => {
+    for (const k of [27, 29, 31]) row[k]!.x += .3 * i / 60
+  })
+  assert.ok(take[60]![27]!.x - take[0]![27]!.x > .26)
+})
+
+test('a rapid switch of supporting foot keeps at least one sole down', () => {
+  const take = solve((row, i) => {
+    const lift = Math.sin(i * Math.PI / 10) * .42
+    for (const k of [27, 29, 31]) row[k + Number(lift < 0)]!.y += Math.abs(lift)
+  })
+  for (const row of take) assert.ok(Math.min(...row.slice(29, 33).map(p => p.y)) < 1e-8)
+})

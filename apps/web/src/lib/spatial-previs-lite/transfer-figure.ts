@@ -1,4 +1,5 @@
-import { BufferAttribute, BufferGeometry, Vector3 } from 'three'
+import { BufferAttribute, BufferGeometry, MathUtils, Vector3 } from 'three'
+import { sculptStudioFace } from './transfer-face'
 import { chains } from './transfer-template'
 
 // Neutral pivots of the dressed studio mesh, in the same axes as prepareTransfer.
@@ -23,6 +24,32 @@ export function dancerRest() {
     p[31+j]!.set(97.46 * side, -704, 135)
   }
   return p.map(v => v.divideScalar(300))
+}
+
+// Shape the neutral costume once. Keep the bind lengths, sleeve attachment,
+// toe contact and motion independent of the performer's appearance.
+function tailorStudioMesh(mesh: BufferGeometry) {
+  const p=mesh.getAttribute('position'), material=mesh.getAttribute('surface')
+  const seam=mesh.getAttribute('seam')
+  for(let i=0;i<p.count;i++) {
+    const x=p.getX(i)*300, y=p.getY(i)*300, z=p.getZ(i)*300
+    const id=material.getX(i)
+    if((id===0 || id===3) && y>422) {
+      // Hair, bun and facial relief stay in the same skull frame.
+      const scale=1-.074*MathUtils.smoothstep(y,422,465)
+      p.setXYZ(i,x*scale/300,(535+(y-535)*scale)/300,(-13+(z+13)*scale)/300)
+    } else if(id===1 && !seam.getW(i) && y>99 && y<238) {
+      const waist=MathUtils.smoothstep(y,99,163)*(1-MathUtils.smoothstep(y,180,238))
+      p.setX(i,x*(1-.064*waist)/300)
+      p.setZ(i,z*(1-.032*waist)/300)
+    } else if(id===2 && y < -150) {
+      const t=-y, u=(t-324.7)/327.25
+      const taper=MathUtils.smoothstep(t,150,325)*(.049+.077*MathUtils.smoothstep(t,380,568))
+        *(1-.69*MathUtils.smoothstep(t,622,687))
+      p.setX(i,MathUtils.lerp(x,Math.sign(x)*(86+11.46*u),taper)/300)
+      p.setZ(i,MathUtils.lerp(z,16.23-16.36*u,taper)/300)
+    }
+  }
 }
 
 // CCD2 contains one neutral surface, four bone influences per vertex and no
@@ -57,6 +84,8 @@ export function studioGeometry(buffer: ArrayBuffer) {
   geometry.setAttribute('weights',new BufferAttribute(weights,4,true))
   geometry.setAttribute('surface',new BufferAttribute(material,1))
   geometry.setAttribute('seam',new BufferAttribute(seam,4))
+  sculptStudioFace(geometry)
+  tailorStudioMesh(geometry)
   geometry.computeVertexNormals()
   return geometry
 }

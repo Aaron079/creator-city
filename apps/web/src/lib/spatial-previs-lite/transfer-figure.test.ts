@@ -98,3 +98,27 @@ test('sustained clasp brings palms together without stretching arms or latching 
   for(const p of take) for(const j of [11,12,13,14,15,16])
     assert.ok(Math.abs(p[j]!.distanceTo(p[j+2]!)-rest[j]!.distanceTo(rest[j+2]!))<1e-6)
 })
+
+test('studio proportions use a fixed head, fitted waist and tapered trousers without moving the feet', () => {
+  const bytes=readFileSync(new URL('../../../public/assets/spatial-previs/studio-dancer-v1.bin',import.meta.url))
+  const mesh=studioGeometry(Uint8Array.from(bytes).buffer)
+  const p=mesh.getAttribute('position'), surface=mesh.getAttribute('surface')
+  const band=(id:number,y:number)=>{
+    let min=Infinity, max=-Infinity
+    for(let i=0;i<p.count;i++) {
+      if(surface.getX(i)!==id || Math.abs(p.getY(i)*300-y)>6) continue
+      const x=p.getX(i)*300
+      if(id===2 && x<0) continue
+      min=Math.min(min,x)
+      max=Math.max(max,x)
+    }
+    return max-min
+  }
+  assert.ok(band(0,535)>118 && band(0,535)<134)
+  assert.ok(band(1,166)>160 && band(1,166)<171)
+  assert.ok(band(2,-620)>132 && band(2,-620)<150)
+  assert.ok(band(2,-620)<band(2,-400))
+  mesh.computeBoundingBox()
+  assert.ok(Math.abs(mesh.boundingBox!.min.y*300+704)<.01)
+  mesh.dispose()
+})

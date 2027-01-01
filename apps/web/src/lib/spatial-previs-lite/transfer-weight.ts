@@ -41,7 +41,7 @@ function flight(floor: number[], torso: number[], fps: number, leg: number) {
   const peak = height.map((v, i) => {
     const lo = Math.max(0, i - radius), hi = Math.min(floor.length, i + radius + 1)
     const trunk = torso[i]! - Math.max(Math.min(...torso.slice(lo, i + 1)), Math.min(...torso.slice(i, hi)))
-    return unit((v / leg - .085) / .04) * unit(trunk / leg / .06)
+    return unit((v / leg - .05) / .025) * unit((trunk / leg - .025) / .04)
   })
   const spread = Math.round(.18 * fps)
   return height.map((v, i) => v * Math.max(...peak.slice(Math.max(0, i - spread), i + spread + 1)))
@@ -78,10 +78,15 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   const air = flight(floor, core, fps, leg)
   const top = take.map(() => Infinity)
   const preferred = take.map(() => Infinity)
-  const clearance = smooth(soles[0]!.map((v, i) => {
+  const left = y(27), right = y(28)
+  const clearance = soles[0]!.map((v, i) => {
     const d = v - soles[1]![i]!
-    return d * unit((Math.abs(d) / leg - .055) / .12)
-  }), seconds(.082))
+    // Require a matching ankle cue on low lifts. A planted toe can move
+    // vertically on screen during a turn even if the heel stays down.
+    const ankle = Math.sign(d) * (left[i]! - right[i]!)
+    const swing = Math.max(ankle, Math.abs(d) - .075 * leg)
+    return d * unit((Math.abs(d) / leg - .02) / .03) * unit((swing / leg - .005) / .03)
+  })
 
   // A stable single-foot support can carry part of the lateral correction.
   // Ease out of it on a travelling step or when both shoes are in the air.
@@ -115,10 +120,38 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
     const hip = 23 + j, knee = 25 + j, ankle = 27 + j, heel = 29 + j, toe = 31 + j
     const a = bone(hip, knee), b = bone(knee, ankle)
     const gap = soles[j]!.map((v, i) => v - floor[i]!)
-    const contact = gap.map(h => unit(1 - h / (.12 * leg)))
-    const x = smooth(take.map(p => p[ankle]!.x), seconds(.064))
-    const held = smooth(x, seconds(.18))
-    const depth = smooth(take.map(p => p[ankle]!.z), seconds(.15))
+    // Ease each swing independently. Filtering a signed height first
+    // gives both knees a sharp corner when the leading foot switches.
+    const riseTrack = smooth(clearance.map(v => Math.max(0, j ? -v : v)), seconds(.045))
+      .map(h => h * Math.tanh(h / (.012 * leg)))
+    // Lock a quiet shoe to its own stance interval. A moving average that
+    // includes the next stride starts sliding before the foot even lifts.
+    const observed = smooth(frames.map(p => p[ankle]!.x * width / scale), seconds(.05))
+    const vertical = j ? right : left
+    const radius = Math.round(.09 * fps)
+    const planted = riseTrack.map((h, i) => {
+      const l = Math.max(0, i - radius), r = Math.min(take.length - 1, i + radius)
+      const distance = Math.hypot(observed[r]! - observed[l]!, vertical[r]! - vertical[l]!)
+      return h + air[i]! < .012 * leg && distance < .2 * leg * (r - l) / fps
+    })
+    const anchor = (values: number[], sigma: number, cue: number[]) => {
+      const base = smooth(values, seconds(sigma))
+      const adjust = base.map(() => 0)
+      for (let i = 0; i < base.length;) {
+        if (!planted[i]) { i++; continue }
+        const start = i
+        while (planted[i]) i++
+        if (i - start < .12 * fps) continue
+        // A slow slide can look stationary in a short velocity window.
+        const span = cue.slice(start, i)
+        const travel = Math.max(...span) - Math.min(...span)
+        const track = smooth(base.slice(start, i), seconds(travel > .08 * leg ? .1 : 1))
+        for (let k = start; k < i; k++) adjust[k] = track[k - start]! - base[k]!
+      }
+      return smooth(adjust, seconds(.065)).map((delta, i) => base[i]! + delta)
+    }
+    const x = anchor(take.map(p => p[ankle]!.x), .05, observed)
+    const depth = anchor(take.map(p => p[ankle]!.z), .18, vertical)
     const heading = headings(take.map(p => Math.atan2(
       p[toe]!.x - p[ankle]!.x, p[toe]!.z - p[ankle]!.z,
     )), seconds(.104))
@@ -129,7 +162,6 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       return Math.asin(Math.max(-.83, Math.min(.78, delta))) * (1 - flat)
     }), seconds(.05))
 
-    const riseTrack = clearance.map(v => Math.max(0, j ? -v : v))
     const ankleY = smooth(take.map(p => p[ankle]!.y - p[33]!.y), seconds(.061))
     const poles = take.map((p, i) => {
       const base = p[hip]!, foot = p[ankle]!
@@ -142,8 +174,8 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       const old = p[knee]!.clone().sub(base.clone().lerp(foot, .5))
       old.x += dir.x * .018 * leg
       old.z += (dir.z + Math.cos(facing[i]!)) * .11 * leg
-      foot.x = x[i]! + (held[i]! - x[i]!) * contact[i]! * .78
-      foot.z = base.z + (depth[i]! - base.z) * .8
+      foot.x = x[i]!
+      foot.z = depth[i]!
       foot.y = air[i]! + lift - Math.min(front.y, back.y)
       preferred[i] = Math.min(preferred[i]!, foot.y - ankleY[i]!)
       p[toe]!.copy(foot).add(front)
@@ -195,7 +227,9 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       // whole shoe by the same offset so the heel, arch and toe stay rigid.
       const delta = p[ankle]!.clone().sub(p[hip]!)
       const excess = Math.min(riseTrack[i]!, Math.max(0, p[ankle]!.y - p[33]!.y - ankleY[i]!))
-      delta.y -= .75 * excess
+      // Preserve most of the measured step even when the source shin
+      // appears foreshortened. The reach clamp below still enforces length.
+      delta.y -= .16 * excess
       const minSpan = Math.max(.08 * leg, Math.abs(a - b))
       if (delta.length() < minSpan) delta.z = (Math.sign(delta.z) || 1) *
         Math.sqrt(Math.max(0, minSpan * minSpan - delta.x * delta.x - delta.y * delta.y))
@@ -205,6 +239,9 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       for (const k of [ankle, heel, toe]) p[k]!.add(delta)
       bend(p[hip]!, p[knee]!, p[ankle]!, poles[i]!, a, b)
     }
+    // Remove only the overlap of the eased swings, keeping real jumps.
+    const overlap = Math.min(p[29]!.y, p[30]!.y, p[31]!.y, p[32]!.y) - air[i]!
+    if (overlap > 0) for (const v of p) v.y -= overlap
   }
 
   // Estimate the filmed weight change after retargeting. In the tilted
@@ -261,7 +298,7 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       slopes.push(-d.y / (a * b * Math.sin(angle)))
       return angle
     })
-    const eased = smooth(flex, seconds(.028))
+    const eased = smooth(flex, seconds(.032))
     for (const [i, slope] of slopes.entries()) {
       push[i]! += slope * (eased[i]! - flex[i]!)
       cost[i]! += slope * slope
