@@ -226,3 +226,87 @@ test('a sustained low sweep keeps the shoe clear until the sideways movement end
   }
   assert.ok(take[55]![31]!.y < .005)
 })
+
+test('a quiet stance absorbs low perspective bias but preserves a held high foot', () => {
+  const hold = (height: number) => solve((row, i) => {
+    for (const id of [27, 29, 31]) row[id]!.y += height + .01 * Math.sin(i * .5)
+  })
+  assert.ok(hold(.12).every(p => Math.min(p[29]!.y, p[31]!.y) < .005))
+  assert.ok(hold(.4).every(p => Math.min(p[29]!.y, p[31]!.y) > .35))
+})
+
+test('an approaching step does not lift a stationary shoe during the preceding hold', () => {
+  const take = solve((row, i) => {
+    for (const id of [27, 29, 31]) {
+      row[id]!.y += .1
+      row[id + 1]!.y += .48 * Math.max(0, Math.min(1, (i - 48) / 5))
+    }
+  })
+  assert.ok(take[35]![31]!.y < .01)
+  assert.ok(take[56]![32]!.y > .32)
+})
+
+test('a stationary shoe does not pop up as the other one lands', () => {
+  const take = solve((row, i) => {
+    for (const id of [27, 29, 31]) {
+      row[id]!.y += .1
+      row[id + 1]!.y += .48 * Math.max(0, Math.min(1, (17 - i) / 5))
+    }
+  })
+  assert.ok(take[5]![32]!.y > .32)
+  assert.ok(Math.max(...take.slice(21, 30).map(p => p[31]!.y)) < .01)
+})
+
+test('a low sweep needs ankle support when the opposite heel rolls above it', () => {
+  for (const j of [0, 1]) {
+    const take = solve((row, i) => {
+      const roll = Math.max(0, Math.min(1, (i - 18) / 8, (42 - i) / 8))
+      for (const k of [27, 29, 31]) {
+        row[k + j]!.x += (j ? -1 : 1) * Math.max(-.5, Math.min(.5, (i - 30) / 10))
+        row[k + j]!.y += .12
+      }
+      row[30 - j]!.y += .16 * roll
+      row[28 - j]!.y += .09 * roll
+    })
+    const gap = take.map(p => Math.min(p[29 + j]!.y, p[31 + j]!.y))
+    assert.ok(gap[15]! > .09 && gap[45]! > .09)
+    assert.ok(gap[30]! < .01)
+    assert.ok(take[30]![32 - j]!.y < 1e-8)
+  }
+})
+
+test('quick grounded dips stay distinct when the dancer travels in depth', () => {
+  const take = solve((row, i) => {
+    const dip = Math.exp(-.5 * ((i - 25) / 2) ** 2) + Math.exp(-.5 * ((i - 35) / 2) ** 2)
+    for (const p of row) p.z -= .4 * dip
+    for (const j of [0, 1]) {
+      row[13 + j]!.copy(row[11 + j]!).setY(2.7)
+      row[15 + j]!.copy(row[11 + j]!).setY(2.2)
+      row[25 + j]!.y -= .05 * dip
+    }
+    for (const k of [11, 12, 13, 14, 15, 16, 23, 24, 33, 35]) row[k]!.y -= .1 * dip
+  })
+  const height = take.map(p => Math.sqrt(1 - .16 ** 2) * p[33]!.y - .16 * p[33]!.z)
+  for (const beat of [25, 35]) {
+    assert.ok(height[30]! - height[beat]! > .055)
+  }
+})
+
+test('a stable far shoe stays grounded when sitting at an angle, then releases for a step', () => {
+  for (const side of [0, 1]) {
+    const take = solve((row, i) => {
+      const seated = Math.max(0, Math.min(1, (39 - i) / 10))
+      const step = Math.max(0, 1 - Math.abs(i - 49) / 8)
+      for (const k of [11, 12, 23, 24, 33, 35]) row[k]!.y -= .78 * seated
+      row[25 + side]!.setY(1.35).setZ(.45)
+      row[26 - side]!.setY(1.1).setZ(.65)
+      for (const k of [27, 29, 31]) {
+        row[k + side]!.z -= .42
+        row[k + side]!.y += .36 * seated + .42 * step
+      }
+    })
+    const lift = take.map(row => Math.min(row[29 + side]!.y, row[31 + side]!.y))
+    assert.ok(Math.max(...lift.slice(0, 27)) < .02)
+    assert.ok(lift[49]! > .35)
+  }
+})

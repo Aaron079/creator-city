@@ -15,7 +15,8 @@ function pose(turn = 0, pitch = 0) {
   p[8] = head(-.1, 0, 0)
   p[2] = head(.05, .04, .1)
   p[5] = head(-.05, .04, .1)
-  p[9] = p[10] = head(0, -.09, .1)
+  p[9] = head(.03, -.09, .1)
+  p[10] = head(-.03, -.09, .1)
   p[0] = head(0, -.03, .12)
   return p
 }
@@ -64,4 +65,54 @@ test('basis rotates both head axes, handles coincident points and does not refle
   p[7] = p[8]!
   assert.equal(headBasis(p).length(), 1)
   assert.deepEqual(headTrack([]), [])
+})
+
+test('losing the nose mid-bow cannot lift the chin while the torso is still folding', () => {
+  const frames = Array.from({ length: 36 }, (_, i) => {
+    const fold = Math.max(0, (i - 12) / 23)
+    const p = pose()
+    p[11]!.y = p[12]!.y = 1 - .78 * fold
+    const height = p[11]!.y + .4 * (1 - 1.35 * fold)
+    for (let j = 0; j <= 10; j++) {
+      p[j]!.y = height + (p[j]!.y - 1.4) * (1 - fold)
+      p[j]!.z += .14 * Math.sin(2 * Math.PI * fold)
+    }
+    // The detector regresses to a neutral nose after the eyes disappear.
+    p[0]!.y -= .09 * Math.max(0, 1 - Math.abs(fold - .35) / .18)
+    return p
+  })
+  const pitch = headTrack(frames).map(({ up }) => Math.atan2(up.z, up.y))
+  assert.ok(pitch[24]! > 1.35)
+  for (let i = 13; i < pitch.length; i++) {
+    assert.ok(pitch[i]! >= pitch[i - 1]! - .03)
+    assert.ok(pitch[i]! < pitch[i - 1]! + .25)
+  }
+})
+
+test('a brief missing face keeps turning through the occlusion instead of snapping to the torso', () => {
+  const frames = Array.from({ length: 16 }, (_, i) => pose(.5 + i * .06))
+  for (const p of frames.slice(5, 11)) for (let i = 0; i <= 10; i++) p[i] = new Vector3()
+  const track = headTrack(frames)
+  for (let i = 5; i <= 10; i++) {
+    const { right } = track[i]!
+    assert.ok(Math.abs(Math.atan2(-right.z, right.x) - (.5 + i * .06)) < .06)
+  }
+})
+
+test('foreshortening with a visibly raised nose is not a forward bow', () => {
+  const p = pose(0, -1.1)
+  p[11]!.y = p[12]!.y = .65
+  for (let j = 0; j <= 10; j++) p[j]!.y -= .57
+  assert.ok(headTrack([p])[0]!.up.z < -.7)
+})
+
+test('lifting the face out of a fold follows the returning nose even while shoulders stay low', () => {
+  const p = pose(0, 1.05)
+  p[11]!.y = p[12]!.y = .3
+  for (let j = 0; j <= 10; j++) {
+    p[j]!.y -= 1.2
+    p[j]!.z += .1
+  }
+  const { up } = headTrack([p])[0]!
+  assert.ok(up.y > .2 && up.z > .7)
 })

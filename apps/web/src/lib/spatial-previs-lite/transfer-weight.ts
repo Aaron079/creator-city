@@ -70,9 +70,10 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   ) / (2 * (bone(33, 35) + leg)))) || 1
   const y = (joint: number) => smooth(frames.map(p => -p[joint]!.y * height / scale), seconds(.045))
   const core = smooth(frames.map(p => -(p[11]!.y + p[12]!.y + p[23]!.y + p[24]!.y) * .25 * height / scale), seconds(.04))
-  const soles = [29, 30].map(k => {
-    const toe = y(k + 2)
-    return y(k).map((heel, i) => Math.min(heel, toe[i]!))
+  const heels = [y(29), y(30)]
+  const soles = heels.map((track, j) => {
+    const toe = y(31 + j)
+    return track.map((heel, i) => Math.min(heel, toe[i]!))
   })
   const floor = soles[0]!.map((v, i) => Math.min(v, soles[1]![i]!))
   const air = flight(floor, core, fps, leg)
@@ -81,6 +82,47 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   const left = y(27), right = y(28)
   const tracks = [27, 28].map(id => smooth(frames.map(p => p[id]!.x * width / scale), seconds(.05)))
   const radius = Math.round(.09 * fps)
+  // Perspective can separate two grounded shoes. Require both ankles to stay
+  // quiet for a full interval and leave clearly elevated holds alone.
+  const half = Math.round(.6 * fps)
+  const count = 2 * half + 1
+  const steadiness = tracks.map((x, j) => x.map((_, i) => {
+    if (left.length < count) return 0
+    const start = Math.max(0, Math.min(i - half, left.length - count))
+    const span = (v: number[]) => {
+      const block = v.slice(start, start + count)
+      return Math.max(...block) - Math.min(...block)
+    }
+    const travel = Math.hypot(span(x), span(j ? right : left))
+    return unit((.08 - travel / leg) / .035)
+  }))
+  const quiet = left.map((_, i) => Math.min(steadiness[0]![i]!, steadiness[1]![i]!))
+  // In an oblique seated view the far shoe can project much higher even
+  // with both feet down. Require a bent pair of legs, downward shins and
+  // a stable far ankle. Release it as soon as it begins to travel.
+  const seated = smooth(frames.map((p, i) => {
+    const j = left[i]! > right[i]! ? 0 : 1
+    const depth = (p[27 + j]!.z - p[28 - j]!.z) * .36 * width / scale
+    const thigh = (k: number) => (p[25 + k]!.y - p[23 + k]!.y) * height / scale
+    const shin = (k: number) => (p[27 + k]!.y - p[25 + k]!.y) * height / scale
+    return Number(depth > .12 * leg && Math.abs(thigh(j)) < .2 * leg &&
+      Math.abs(thigh(1 - j)) < .46 * leg && Math.min(shin(0), shin(1)) > .28 * leg)
+  }), seconds(.13))
+  // A future step should not unlock the previous stance half a second early.
+  const release = Math.round(.25 * fps)
+  const still = smooth(quiet.map((_, i) => {
+    const gap = Math.abs(soles[0]![i]! - soles[1]![i]!)
+    const j = left[i]! > right[i]! ? 0 : 1
+    const held = Math.max(...quiet.slice(Math.max(0, i - release), i + 1))
+    // Keep the stationary support shoe down while the other one lands.
+    const settling = Math.min(steadiness[j]![i]!, Math.max(...quiet.slice(i, i + half + 1)))
+    const standing = Math.min(Math.max(held, settling), unit((.12 - gap / leg) / .04))
+    const x = tracks[j]!, y = j ? right : left
+    const a = Math.max(0, i - radius), b = Math.min(left.length - 1, i + radius)
+    const travel = Math.hypot(.5 * (x[b]! - x[a]!), y[b]! - y[a]!)
+    const bent = Math.max(...seated.slice(Math.max(0, i - release), i + release + 1))
+    return Math.max(standing, unit((bent - .45) / .3) * unit((.2 - travel / leg) / .09))
+  }), seconds(.06))
   const clearance = soles[0]!.map((v, i) => {
     const d = v - soles[1]![i]!
     // Require a matching ankle cue on low lifts. A planted toe can move
@@ -93,7 +135,11 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
     const travel = Math.abs(x[Math.min(x.length - 1, i + radius)]! - x[Math.max(0, i - radius)]!) / leg
     const sweep = unit((travel - .01) / .02) * unit((Math.abs(d) / leg - .02) / .014)
     const raised = unit(ankle / (.01 * leg) - 2 + unit(travel / .25))
-    return d * Math.max(confidence, sweep * raised)
+    // A rolling support shoe can separate the projected toes while the heels
+    // cross. Ease off only when the ankle also loses its lift cue.
+    const heel = Math.sign(d) * (heels[0]![i]! - heels[1]![i]!)
+    const pivot = unit((.01 - heel / leg) / .02) * unit((.035 - swing / leg) / .015)
+    return d * Math.max(confidence, sweep * raised) * (1 - pivot)
   })
 
   // A stable single-foot support can carry part of the lateral correction.
@@ -101,7 +147,8 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   const balance = smooth(take.map((p, i) => {
     const foot = clearance[i]! > 0 ? 28 : 27
     const speed = Math.abs(p[foot]!.x - (take[i - 1] ?? p)[foot]!.x) * fps / leg
-    const support = unit((Math.abs(clearance[i]!) - air[i]!) / (.2 * leg)) / (1 + 4 * speed ** 2)
+    const shift = Math.abs(clearance[i]!) * (1 - still[i]!)
+    const support = unit((shift - air[i]!) / (.2 * leg)) / (1 + 4 * speed ** 2)
     const centre = .65 * p[33]!.x + .35 * p[35]!.x
     return .037 * leg * Math.tanh((p[foot]!.x - centre) / (.2 * leg)) * support
   }), seconds(.15))
@@ -136,10 +183,13 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
     // includes the next stride starts sliding before the foot even lifts.
     const observed = tracks[j]!
     const vertical = j ? right : left
+    // A foreshortened shin can make the near ankle flicker sideways
+    // while seated. Filter within that contact only, leaving slides free.
+    const resting = seated.map((v, i) => v > .6 && still[i]! > .85)
     const planted = riseTrack.map((h, i) => {
       const l = Math.max(0, i - radius), r = Math.min(take.length - 1, i + radius)
       const distance = Math.hypot(observed[r]! - observed[l]!, vertical[r]! - vertical[l]!)
-      return h + air[i]! < .012 * leg && distance < .2 * leg * (r - l) / fps
+      return resting[i] || h + air[i]! < .012 * leg && distance < .2 * leg * (r - l) / fps
     })
     const anchor = (values: number[], sigma: number, cue: number[]) => {
       const base = smooth(values, seconds(sigma))
@@ -147,18 +197,20 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       for (let i = 0; i < base.length;) {
         if (!planted[i]) { i++; continue }
         const start = i
-        while (planted[i]) i++
+        while (planted[i] && resting[i] === resting[start]) i++
         if (i - start < .12 * fps) continue
         // A slow slide can look stationary in a short velocity window.
         const span = cue.slice(start, i)
         const travel = Math.max(...span) - Math.min(...span)
-        const track = smooth(base.slice(start, i), seconds(travel > .08 * leg ? .1 : 1))
+        const track = smooth(base.slice(start, i), seconds(resting[start] ? .42 : travel > .08 * leg ? .1 : 1))
         for (let k = start; k < i; k++) adjust[k] = track[k - start]! - base[k]!
       }
       return smooth(adjust, seconds(.065)).map((delta, i) => base[i]! + delta)
     }
     const x = anchor(take.map(p => p[ankle]!.x), .05, observed)
     const depth = anchor(take.map(p => p[ankle]!.z), .18, vertical)
+    // Maintain independent support anchors through a change of leading foot.
+    for (const [i, lift] of riseTrack.entries()) riseTrack[i] = lift * (1 - still[i]!)
     const heading = headings(take.map(p => Math.atan2(
       p[toe]!.x - p[ankle]!.x, p[toe]!.z - p[ankle]!.z,
     )), seconds(.104))
@@ -268,13 +320,19 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   // Suppress sub-frame detection noise and account for the final vertical
   // mesh adjustment before solving knee angles. Rolling onto the toes should
   // not create an extra impulse when the shoes are grounded after retiming.
-  const source = smooth(raw, seconds(.05))
+  // Repeated observations create abrupt changes in acceleration. Smooth
+  // those more than a continuous compression or a push off the floor.
+  const acceleration = raw.map((v, i) => (raw[i + 1] ?? v) - 2 * v + (raw[i - 1] ?? v))
+  const jitter = smooth(acceleration.map((a, i) => Math.abs(a - (acceleration[i - 1] ?? a)) / leg * (fps / 30) ** 3), seconds(.08))
+  const steady = smooth(raw, seconds(.05))
+  const source = smooth(raw, seconds(.032)).map((v, i) =>
+    v + unit((jitter[i]! - .005) / .01) * (steady[i]! - v))
   const residual = take.map((p, i) => source[i]! - Math.sqrt(1 - .16 ** 2) * soleLift(p) - centre(k => view(p[k]!)))
   const offset = smooth(residual, seconds(2.5))
   // With the soles fixed, pelvis height moves the upper body and roughly
   // half the knees' weight. Cap the correction in proportion to leg length.
   const limit = .08 * leg
-  const wanted = smooth(residual.map((v, i) => limit * Math.tanh((v - offset[i]!) / (.85 * limit))), seconds(.038))
+  const wanted = smooth(residual.map((v, i) => limit * Math.tanh((v - offset[i]!) / (.85 * limit))), seconds(.024))
   // A high kick reverses the reach constraint. Intersect the feasible
   // hip heights for both fixed shoes, including nearly folded knees.
   const bounds = take.map(p => {
@@ -290,7 +348,7 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
     return { lo: Math.min(0, lo), hi: Math.max(0, hi) }
   })
   const clamp = (i: number, v: number) => Math.max(bounds[i]!.lo, Math.min(bounds[i]!.hi, v))
-  const buffer = smooth(reserve(bounds.map(({ hi }, i) => hi - wanted[i]!), .012, 2.6), seconds(.085))
+  const buffer = smooth(reserve(bounds.map(({ hi }, i) => hi - wanted[i]!), .005, 2.6), seconds(.085))
   const changes = wanted.map((v, i) => clamp(i, v + buffer[i]!))
 
   // Near extension a tiny change in pelvis height can cause a visible
@@ -305,7 +363,10 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       slopes.push(-d.y / (a * b * Math.sin(angle)))
       return angle
     })
-    const eased = smooth(flex, seconds(.032))
+    // A flexed knee can follow a fast accent. Ease more near extension
+    // where a small change in reach would cause a large angle change.
+    const quick = smooth(flex, seconds(.023))
+    const eased = smooth(flex, seconds(.04)).map((v, i) => v + unit((v - .18) / .48) * (quick[i]! - v))
     for (const [i, slope] of slopes.entries()) {
       push[i]! += slope * (eased[i]! - flex[i]!)
       cost[i]! += slope * slope
