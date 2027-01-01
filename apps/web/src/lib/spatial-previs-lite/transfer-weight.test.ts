@@ -211,3 +211,18 @@ test('a rapid switch of supporting foot keeps at least one sole down', () => {
   })
   for (const row of take) assert.ok(Math.min(...row.slice(29, 33).map(p => p.y)) < 1e-8)
 })
+
+test('a sustained low sweep keeps the shoe clear until the sideways movement ends', () => {
+  const take = solve((row, i) => {
+    const h = .07 * Math.max(0, Math.min(1, (i - 8) / 8, (52 - i) / 8))
+    for (const id of [27, 29, 31]) {
+      row[id]!.x += Math.max(-.35, Math.min(.35, (i - 30) / 40))
+      row[id]!.y += h
+    }
+  })
+  for (const p of take.slice(20, 41)) {
+    assert.ok(Math.min(p[29]!.y, p[31]!.y) > .06)
+    assert.ok(Math.abs(p[32]!.y) < 1e-8)
+  }
+  assert.ok(take[55]![31]!.y < .005)
+})

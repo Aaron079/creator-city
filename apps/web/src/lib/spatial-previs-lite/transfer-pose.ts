@@ -1,6 +1,7 @@
 import { Vector3 } from 'three'
 import type { TransferClip } from './transfer-capture'
 import { headTrack } from './transfer-head'
+import { chooseMotion } from './transfer-path'
 import { chains, type Binding } from './transfer-template'
 
 const mid = (a: Vector3,b: Vector3) => a.clone().lerp(b,.5)
@@ -261,5 +262,5 @@ export function prepareTransfer(clip: TransferClip, {rest,neutral}: Pick<Binding
     bottom=Math.min(bottom,p.y)
   }
   const h=Math.max(top-bottom+.84,(x+.42)*9/8)
-  return {take,magnification,h,center:(top+bottom)/2}
+  return {take:neutral ? chooseMotion(take,points,rest) : take,magnification,h,center:(top+bottom)/2}
 }

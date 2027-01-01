@@ -79,13 +79,21 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
   const top = take.map(() => Infinity)
   const preferred = take.map(() => Infinity)
   const left = y(27), right = y(28)
+  const tracks = [27, 28].map(id => smooth(frames.map(p => p[id]!.x * width / scale), seconds(.05)))
+  const radius = Math.round(.09 * fps)
   const clearance = soles[0]!.map((v, i) => {
     const d = v - soles[1]![i]!
     // Require a matching ankle cue on low lifts. A planted toe can move
     // vertically on screen during a turn even if the heel stays down.
     const ankle = Math.sign(d) * (left[i]! - right[i]!)
     const swing = Math.max(ankle, Math.abs(d) - .075 * leg)
-    return d * unit((Math.abs(d) / leg - .02) / .03) * unit((swing / leg - .005) / .03)
+    const confidence = unit((Math.abs(d) / leg - .02) / .03) * unit((swing / leg - .005) / .03)
+    // While the airborne foot is still travelling, avoid calling a low sweep a landing.
+    const x = tracks[d > 0 ? 0 : 1]!
+    const travel = Math.abs(x[Math.min(x.length - 1, i + radius)]! - x[Math.max(0, i - radius)]!) / leg
+    const sweep = unit((travel - .01) / .02) * unit((Math.abs(d) / leg - .02) / .014)
+    const raised = unit(ankle / (.01 * leg) - 2 + unit(travel / .25))
+    return d * Math.max(confidence, sweep * raised)
   })
 
   // A stable single-foot support can carry part of the lateral correction.
@@ -126,9 +134,8 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       .map(h => h * Math.tanh(h / (.012 * leg)))
     // Lock a quiet shoe to its own stance interval. A moving average that
     // includes the next stride starts sliding before the foot even lifts.
-    const observed = smooth(frames.map(p => p[ankle]!.x * width / scale), seconds(.05))
+    const observed = tracks[j]!
     const vertical = j ? right : left
-    const radius = Math.round(.09 * fps)
     const planted = riseTrack.map((h, i) => {
       const l = Math.max(0, i - radius), r = Math.min(take.length - 1, i + radius)
       const distance = Math.hypot(observed[r]! - observed[l]!, vertical[r]! - vertical[l]!)
@@ -229,7 +236,7 @@ export function refineWeight(clip: TransferClip, rest: Vector3[], take: Vector3[
       const excess = Math.min(riseTrack[i]!, Math.max(0, p[ankle]!.y - p[33]!.y - ankleY[i]!))
       // Preserve most of the measured step even when the source shin
       // appears foreshortened. The reach clamp below still enforces length.
-      delta.y -= .16 * excess
+      delta.y -= .16 * excess * unit(riseTrack[i]! / (.1 * leg))
       const minSpan = Math.max(.08 * leg, Math.abs(a - b))
       if (delta.length() < minSpan) delta.z = (Math.sign(delta.z) || 1) *
         Math.sqrt(Math.max(0, minSpan * minSpan - delta.x * delta.x - delta.y * delta.y))
