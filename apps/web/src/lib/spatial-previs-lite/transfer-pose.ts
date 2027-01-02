@@ -222,7 +222,10 @@ export function prepareTransfer(clip: TransferClip, {rest,neutral}: Pick<Binding
     const track=poses.map(row=>row[b]!.clone().sub(row[a]!).normalize())
     if((b>=13 && b<=16) || b===27 || b===28) continuousDepth(track)
     const extremity=b===31||b===32||b===17||b===18
-    const spread=extremity ? 5 : b>=23 ? 1.7 : 3.4
+    // Give the waist, chest and shoulders the same centred two-frame sigma.
+    // A depth reversal during a bow should ease through the whole torso.
+    const trunk=neutral && (b===34 || b===35 || b===11 || b===12)
+    const spread=trunk ? 8 : extremity ? 5 : b>=23 ? 1.7 : 3.4
     let filtered=track.map((v,i)=>{
       const direction=new Vector3()
       for(let k=-4;k<=4;k++){

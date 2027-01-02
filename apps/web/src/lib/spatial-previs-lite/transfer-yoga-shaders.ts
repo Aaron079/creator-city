@@ -5,7 +5,7 @@ const projection = `
   uniform float aspect,invDistance;
   const float tilt=.08, cy=.99679486, pivot=2.27;
   vec2 lightUV(vec3 p) {
-    return .5+(p.xz+vec2(.47,-1.10)*p.y-vec2(framing.x,0.))/framing.w;
+    return .5+(p.xz+vec2(-.94,-1.00)*p.y-vec2(framing.x,0.))/framing.w;
   }
 `
 const shadows = projection + `
@@ -185,6 +185,9 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
       float relief=smoothstep(.10,.81,1.-dot(ax,normalize(.08*lateral-.61*up)));
       float underarm=(1.-smoothstep(.058,.204,abs(y-.885)))*(1.-smoothstep(.045,.165,abs(v.z)));
       weight+=.45*(.532-weight)*relief*underarm*smoothstep(.140,.446,weight)*(1.-smoothstep(.675,.983,weight));
+      // Ease the transition from the fixed torso to the rotating sleeve.
+      float reach=relief*smoothstep(.15,.70,dot(ax,up))*(1.-smoothstep(.95,1.18,y));
+      weight-=.016*reach*smoothstep(.0,.16,weight)*(1.-smoothstep(.2,.65,weight))*(1.-smoothstep(.08,.21,abs(v.z)));
       vec3 axis=cross(lateral,ax);
       float angle=atan(length(axis),dot(lateral,ax));
       float t=1.440395*weight;
@@ -284,7 +287,8 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
       float co=sqrt(max(.001,1.-k)),si=sqrt(max(0.,k));
       float t=-y;
       // Round the outside of the hip while keeping the inner fold ordered.
-      float arc=t*inversesqrt(t*t+.047);
+      float back=paired*smoothstep(.35,.68,k)*(1.-smoothstep(-.20,-.04,z));
+      float arc=t*inversesqrt(t*t+.047+.021*back);
       float r=sqrt(t*t+.009);
       // In a two-leg fold share compression across the waistband. A
       // raised single knee needs the original crotch clearance.
@@ -305,6 +309,10 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
       // Let the back expand away from the thigh during deep flexion.
       float load=smoothstep(.55,.93,k)*smoothstep(-.092,.289,y)*(1.-smoothstep(.29,.59,y));
       point-=forward*(.144*load*(1.-smoothstep(-.20,.11,z)));
+      // Share the pull across the seat along the hip bisector. Fade out
+      // before the knee and the ribcage so neither end moves with it.
+      float feed=back*smoothstep(.42,.63,k)*smoothstep(-.74,-.49,y)*(1.-smoothstep(.07,.5,y));
+      point+=through*(.21*(y+.11)*feed);
       // Gather only the tissue below the raised hip in the moving pelvis frame.
       vec3 across=turn(q[0],vec3(side,0.,0.));
       float lift=.5*(1.-dot(a,turn(q[side>0.?13:17],vec3(0.,-1.,0.))));
@@ -322,10 +330,14 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
     // hip-to-thigh blend. Release the constraint before the knee.
     if(y>-.94 && y<.22 && x<.53 && (joints.x<2. || joints.x>=12.)) {
       vec3 across=turn(q[0],vec3(1.,0.,0.));
-      float shift=position.x-dot(point-rigid(0,vec3(0.)),across);
+      // Let the inseam follow the common lateral travel of both thighs.
+      vec3 left=turn(q[13],vec3(0.,-1.,0.)),right=turn(q[17],vec3(0.,-1.,0.));
+      float paired=smoothstep(.0,.81,dot(left,right));
+      float drift=clamp(.36*dot(across,left+right),-.25,.25)*paired;
+      float shift=position.x+drift*max(0.,-y)-dot(point-rigid(0,vec3(0.)),across);
       float midline=(1.-smoothstep(.08,.48,x))*smoothstep(-.93,-.455,y)*(1.-smoothstep(-.08,.21,y));
-      float openLegs=dot(across,turn(q[13],vec3(0.,-1.,0.))-turn(q[17],vec3(0.,-1.,0.)));
-      point+=across*(midline*shift*(1.-.84*smoothstep(.37,1.02,openLegs)));
+      float openLegs=dot(across,left-right);
+      point+=across*(midline*shift*(1.-.84*smoothstep(.37-.15*paired,1.02-.31*paired,openLegs)));
     }
     if(y<-.16 && y>-1.96 && joints.x>=12.) {
       int j=side>0.?13:17;
@@ -338,12 +350,16 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
       // Distribute knit compression along the calf without pulling
       // the trouser seat when the thigh folds against the abdomen.
       float zone=smoothstep(-.49,-.25,t);
-      point=flex(point,rigid(j,root),thigh,shin,t,mix(.166,.13,zone));
+      float release=smoothstep(.78,.86,k)*smoothstep(.38,.58,-t);
+      point=mix(flex(point,rigid(j,root),thigh,shin,t,mix(.166,.13,zone)),point,release);
       // Roll the front of the knee around its bend axis and distribute
       // compression over the soft tissue behind it.
       if(k>.11 && abs(t)<.89){
         vec3 inside=normalize(shin-thigh);
-        float co=sqrt(1.-k), si=sqrt(k);
+        // Limit the inner fold without moving either end of the limb.
+        float deep=smoothstep(.825,.9,k);
+        float reduced=k-.075*deep;
+        float co=sqrt(1.-reduced), si=sqrt(reduced);
         float arc=t*inversesqrt(t*t+.015);
         vec4 halfway=normalize(q[j]+(dot(q[j],q[j+1])<0.?-q[j+1]:q[j+1]));
         float z=dot(turn(halfway,position-root-bindAxis*t),inside);
@@ -352,7 +368,7 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
         vec3 through=normalize(thigh+shin);
         float r=sqrt(t*t+.0056);
         // Ease out the knee correction before it reaches the inseam.
-        float seat=.237+.016*smoothstep(-.55,-.4,t);
+        float seat=.237+.24*deep+.016*smoothstep(-.55,-.4,t);
         float f=co-mix(seat,.435+.24*smoothstep(.36,.89,t),zone), u=z*si/r;
         float axial=t*(co-.5*(u+f-sqrt((f-u)*(f-u)+.005)));
         // Ease the inner calf back into the shin before the hinge blend releases.
@@ -364,6 +380,9 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
         rounded+=inner*(through*(axial-dot(v,through))+inside*(r*si+z*co+fold-dot(v,inside)));
         float w=smoothstep(.11,.51,k)*(1.-smoothstep(.18,t<0. ? .69 : .89,abs(t)));
         point=mix(point,rounded,w);
+        // Preserve calf depth on the free side of a deeply bent knee.
+        float freeSide=smoothstep(.0,.15,-z)*smoothstep(.38,.85,k);
+        point+=(si*through-co*inside)*(.058*freeSide*smoothstep(.04,.36,t)*(1.-smoothstep(.66,.89,t)));
       }
     }
     if(y>.085 && y<1.02 && joints.x>=4. && joints.x<12.) {
@@ -449,6 +468,16 @@ vec3 flex(vec3 pt,vec3 root,vec3 a,vec3 b,float t,float radius) {
     #ifdef READ_SURFACE
       point=texelFetch(corrected,ivec2(gl_VertexID%1024,gl_VertexID/1024),0).xyz;
     #endif
+    // Soften knit corrugation only in the lighting pass, after the
+    // garment simulation. Keep the fitted silhouette and all seams.
+    if(pass==0 && surface==2. && abs(y+1.05)<.25){
+      int j=side>0.?13:17;
+      vec3 thigh=turn(q[j],vec3(.04*side,-1.05,.05));
+      vec3 shin=turn(q[j+1],vec3(.10*side,-1.22,-.06));
+      vec3 axis=normalize(mix(thigh,shin,smoothstep(-.18,.16,-1.05-y)));
+      float wrap=(1.-smoothstep(.06,.24,abs(y+1.05)))*.78;
+      n=normalize(n-axis*(dot(n,axis)*wrap));
+    }
     materialId=surface;
     if(pass==1) gl_Position=vec4(lightUV(point)*2.-1.,.92-.236*point.y,1.);
     else {
@@ -762,20 +791,20 @@ vec3 coat(vec3 N,vec3 lit,float ao,float occ){
     }
     float ao=ambient(V,z,cloth), occ=shade(point+N*.029);
     // Soft studio bounce keeps contact detail under moving arms.
-    if(dancing){ao*=.81;occ*=.77;}
-    float l=dot(N,normalize(vec3(-.81,.68,.51))), r=dot(N,normalize(vec3(.89,.42,.47)));
+    if(dancing){ao*=.64;occ*=.69;}
+    float l=dot(N,normalize(vec3(.93,.68,.64))), r=dot(N,normalize(vec3(-.89,.42,.47)));
     float key=.5*(l+sqrt(l*l+.10)), fill=.5*(r+sqrt(r*r+.16));
-    float edge=max(0.,dot(N,normalize(vec3(-.78,.82,-.55))));
-    float rim=max(0.,dot(V,normalize(vec3(.9,.7,-.25))));
+    float edge=max(0.,dot(N,normalize(vec3(.78,.82,-.55))));
+    float rim=max(0.,dot(V,normalize(vec3(-.9,.7,-.25))));
     float fresnel=1.-V.z;
-    float lit=.61+.23*key+.094*fill+.045*max(0.,V.y)+.172*edge+.078*rim*rim;
+    float lit=.54+.39*key+.06*fill+.042*max(0.,V.y)+.144*edge+.051*rim*rim;
     lit+=.038*fresnel*fresnel+.019*max(0.,-V.y);
     lit+=cloth*(.026*edge+.018*key+.023*fresnel-.025*max(0.,V.y)-.022*occ);
     if(abs(materialId-3.)<.4) lit-=.031;
     lit-=occ*(.032+.122*key);
-    if(dancing) lit=mix(.751,lit,.79);
+    if(dancing) lit=mix(.82,lit,.90);
     float reliefColor=luminance-.744;
-    float facial=mix(.51,.92,headMask);
+    float facial=mix(.12,.62,headMask);
     lit=mix(lit, .755+(lit-.755)*.48,headMask)+reliefColor*facial*detail;
     float high=max(0.,lit-.87);
     lit+=.14*(1.-exp(-high/.14))-high;
@@ -783,7 +812,13 @@ vec3 coat(vec3 N,vec3 lit,float ao,float occ){
     lit=lit*(1.-ao)+.028*exp(-max(0.,point.y)/.18);
     lit+=cloth*.105*clamp(lit-.762,-.125,.095);
     vec3 ivory=mix(vec3(1.008,1.,.99),vec3(1.),smoothstep(.85,1.02,lit)*.7);
-    gl_FragColor=vec4(coat(N,ivory*lit,ao,occ),1.);
+    // Keep the reference sheet for garment seams and facial detail, but let
+    // the same softbox light both the moving body and the floor.
+    vec3 surface=coat(N,ivory*lit,ao,occ);
+    float detailWeight=mix(.18,.86,headMask);
+    vec3 plaster=mix(ivory*lit,surface,detailWeight)+vec3(.082);
+    vec3 peak=max(vec3(0.),plaster-.89);
+    gl_FragColor=vec4(plaster-peak+.096*(1.-exp(-peak/.096)),1.);
   }
 `
 export const floorFragment = shadows + `
@@ -802,12 +837,12 @@ export const floorFragment = shadows + `
       vec2 d=vec2(.009,.004);
       mask+=.25*(textureLod(heightMap,uv+d,4.75).b+textureLod(heightMap,uv-d,4.75).b
                 +textureLod(heightMap,uv+d.yx,4.75).b+textureLod(heightMap,uv-d.yx,4.75).b);
-      occ=.089*min(1.,mask)*(1.-smoothstep(4.7,7.55,-ground.y));
+      occ=.142*min(1.,mask)*(1.-smoothstep(4.7,7.55,-ground.y));
       for(int i=0;i<2;i++){
         vec2 delta=ground-feet[i].xy;
         float d=length(delta);
         float broad=exp(-d*d*10.-feet[i].z*5.);
-        occ+=broad*(dancing ? .154 : .23);
+        occ+=broad*(dancing ? .114 : .23);
         if(dancing){
           // The heel and toe can lift independently. Map the near shadow
           // to their projected segment and ease it out with local clearance.
@@ -820,10 +855,7 @@ export const floorFragment = shadows + `
         }
       }
     }
-    vec2 dist=(p-vec2(framing.x,1.89))/vec2(4.6,3.3);
-    float level=.544+.207*exp(-dot(dist,dist))-.038*smoothstep(1.07,2.38,2.17-p.y)-occ;
-    vec2 wash=(p-vec2(framing.x,.42))/vec2(2.95,.51);
-    level+=.028*exp(-dot(wash,wash));
+    float level=.67+.098*(1.-smoothstep(-.72,.99,p.y))-occ;
     gl_FragColor=vec4(level,level-.003,level+.002,1.);
   }
 `

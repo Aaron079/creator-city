@@ -20,13 +20,13 @@ for (const i of [0,1]){
   rest[31+i]!.set(.35*side,-1.9,.3)
 }
 for(const [i,y] of [0,.5,1,1.2,1.5].entries()) rest[33+i]!.set(0,y,0)
-const solve=(motion:(p:Vector3[],frame:number)=>void)=>{
+const solve=(motion:(p:Vector3[],frame:number)=>void,neutral=false)=>{
   const frames=Array.from({length:41},(_,i)=>{
     const p=rest.slice(0,33).map(v=>v.clone())
     motion(p,i)
     return p.map(v=>({x:.5+.2*v.x,y:.5-.2*v.y,z:-v.z*.2/.36}))
   })
-  return prepareTransfer({frames,fps:30,width:720,height:720},{rest}).take
+  return prepareTransfer({frames,fps:30,width:720,height:720},{rest,neutral}).take
 }
 
 test('a brief depth sign error cannot flip a foreshortened forearm',()=>{
@@ -72,6 +72,26 @@ test('turning through a bow cannot teleport the chest when shoulder width crosse
   })
   const step=take.slice(1).map((p,i)=>p[35]!.distanceTo(take[i]![35]!))
   assert.ok(Math.max(...step)<.12,String(Math.max(...step)))
+})
+
+test('a foreshortened bow eases through reversed depth without delaying the deepest pose',()=>{
+  const side=new Vector3(1,0,0)
+  const take=solve((p,i)=>{
+    const bend=1.4*Math.sin(Math.PI*i/40)**2
+    // Frontal fold with a reversed depth estimate and a 5 Hz shoulder wobble.
+    for(const v of p.slice(0,23)) v.applyAxisAngle(side,-bend)
+    const wobble=.1*Math.sin(Math.PI*i/3)
+    p[11]!.z+=wobble
+    p[12]!.z-=wobble
+  },true)
+  const pitch=take.map(p=>Math.atan2(p[35]!.z-p[33]!.z,p[35]!.y-p[33]!.y))
+  const yaw=take.map(p=>Math.atan2(p[11]!.z-p[12]!.z,p[11]!.x-p[12]!.x))
+  const peakChange=(angles:number[])=>Math.max(...angles.slice(2).map((x,i)=>
+    Math.abs(x-2*angles[i+1]!+angles[i]!)))
+  assert.equal(pitch.indexOf(Math.max(...pitch)),20)
+  assert.ok(pitch[20]!>1.3)
+  assert.ok(peakChange(pitch)<.06,String(peakChange(pitch)))
+  assert.ok(peakChange(yaw)<.006,String(peakChange(yaw)))
 })
 
 test('an occluded wrist cannot cross behind the head while the entire hand stays in front',()=>{

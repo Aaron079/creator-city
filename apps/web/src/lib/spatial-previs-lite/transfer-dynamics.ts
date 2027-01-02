@@ -1,4 +1,4 @@
-import { BufferGeometry, Quaternion, Vector3 } from 'three'
+import { BufferGeometry, MathUtils, Quaternion, Vector3 } from 'three'
 import type { TransferClip, TransferPoint } from './transfer-capture'
 import { halfFrames, stabilizeShoulders } from './transfer-figure'
 import { prepareTransfer } from './transfer-pose'
@@ -54,6 +54,22 @@ function legObservations(clip: TransferClip) {
   const point = (p: TransferPoint[], j: number) =>
     new Vector3(p[j]!.x * width, p[j]!.y * height, p[j]!.z * width * .36)
   const span = median(frames.map(p => point(p, 23).distanceTo(point(p, 27))))
+
+  // A half turn cannot reverse both shoulder and hip order in one sample
+  // and reverse back a few samples later. Keep hands and feet observed.
+  for (let i = 1; i < frames.length; i++) {
+    const side = (k: number, j: number) => frames[k]![j]!.x - frames[k]![j + 1]!.x
+    const before = side(i - 1, 11)
+    if (before * side(i, 11) >= 0 || side(i - 1, 23) * side(i, 23) >= 0 ||
+        Math.abs(before - side(i, 11)) * width < .32 * span) continue
+    let end = i + 1
+    while (end < frames.length && end - i <= .2 * fps && before * side(end, 11) <= 0) end++
+    if (end === frames.length || end - i > .2 * fps || side(end, 23) * side(i - 1, 23) <= 0) continue
+    for (let k = i; k < end; k++) for (const j of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 23, 24]) {
+      const a = frames[i - 1]![j]!, b = frames[end]![j]!, u = (k - i + 1) / (end - i + 1)
+      cleaned[k]![j] = { ...frames[k]![j]!, x: a.x + u * (b.x - a.x) }
+    }
+  }
   // A profile turn can reverse a detector's left/right assignment on
   // screen or in depth alone. Keep sustained crosses and travelling steps.
   for (const dim of ['x', 'z'] as const) {
@@ -98,6 +114,50 @@ function legObservations(clip: TransferClip) {
       }
     }
   }
+  // In profile the tracker can briefly attach the hidden knee and shoe
+  // to the torso. Require two abrupt vertical jumps, coincident ankle
+  // projections on both sides and continuous support from the other leg.
+  for (const j of [27, 28]) {
+    const other = 55 - j
+    const gap = frames.map(p => (p[other]!.y - p[j]!.y) * height / span)
+    for (let i = 1; i < frames.length;) {
+      if (gap[i]! <= .05) { i++; continue }
+      const start = i++
+      while (i < frames.length && gap[i]! > .05) i++
+      if (start < 2 || i + 1 >= frames.length || i - start > .4 * fps) continue
+      const a = start - 2, b = i + 1
+      const block = frames.slice(a, b + 1)
+      const paired = (k: number) => point(frames[k]!, j).sub(point(frames[k]!, other)).setZ(0).length() < .12 * span
+      if (!paired(a) || !paired(b) || block.some(p =>
+        point(p, other).sub(point(frames[a]!, other)).setZ(0).length() > .12 * span)) continue
+      const jumps = block.slice(1).map((p, k) => (p[j]!.y - block[k]![j]!.y) * height * fps / span)
+      if (Math.min(...jumps) > -9 || Math.max(...jumps) < 9 ||
+          !block.some(p => point(p, j).distanceTo(point(p, j - 2)) < .3 * span)) continue
+      for (let k = a + 1; k < b; k++) for (const h of [j - 2, j, j + 2, j + 4]) {
+        const lo = frames[a]![h]!, hi = frames[b]![h]!, t = (k - a) / (b - a)
+        cleaned[k]![h] = { x: lo.x + t * (hi.x - lo.x), y: lo.y + t * (hi.y - lo.y), z: lo.z + t * (hi.z - lo.z) }
+      }
+    }
+  }
+  // A covered ankle can follow a trouser cuff for a few frames. Measure its
+  // offset in the moving shoe so a real step or jump is not averaged away.
+  const radius = Math.round(.10 * fps)
+  for (const j of [27, 28]) {
+    const shoe = cleaned.map(p => point(p, j + 2).lerp(point(p, j + 4), .25))
+    const offsets = cleaned.map((p, i) => point(p, j).sub(shoe[i]!))
+    for (let i = radius; i < offsets.length - radius; i++) {
+      const block = offsets.slice(i - radius, i + radius + 1)
+      const centre = new Vector3(
+        median(block.map(v => v.x)), median(block.map(v => v.y)), median(block.map(v => v.z)),
+      )
+      const delta = offsets[i]!.distanceTo(centre)
+      const spread = median(block.map(v => v.distanceTo(centre)))
+      const limit = Math.max(.015 * span, 2 * spread)
+      if (delta <= limit) continue
+      const v = offsets[i]!.clone().lerp(centre, ramp(delta / limit - 1)).add(shoe[i]!)
+      cleaned[i]![j] = { x: v.x / width, y: v.y / height, z: v.z / (width * .36) }
+    }
+  }
   for (const j of [25, 26]) {
     const axis = cleaned.map(p => point(p, j - 2).lerp(point(p, j + 2), .46))
     const bend = cleaned.map((p, i) => point(p, j).sub(axis[i]!))
@@ -118,7 +178,7 @@ function settleJoints(rows: Vector3[][], rest: Vector3[], fps: number, final = f
   for (const k of [33, ...chains.map(([, b]) => b), 7, 8]) {
     const x = rows.map(p => p[k]!)
     if (final) {
-      fit(x, fps, k >= 11 && k <= 18 ? 5.1 : 4.5).forEach((v, i) => { points[i]![k] = v })
+      fit(x, fps, k >= 11 && k <= 18 ? 5.1 : 4.0).forEach((v, i) => { points[i]![k] = v })
       continue
     }
     const hand = k === 17 || k === 18
@@ -401,9 +461,75 @@ function anchors(clip: TransferClip, rows: Vector3[][], lift: number[][], rest: 
   })
 }
 
+// A high kick can make a planted shoe appear airborne in the depth
+// solve. Compare observed soles with the floor on either side of the kick.
+export function preserveKickSupport(clip: TransferClip, lift: number[][]) {
+  const count = lift[0]!.length, fps = 2 * clip.fps
+  const planted = [new Uint8Array(count), new Uint8Array(count)]
+  if (clip.frames.length * 2 !== count || !count || clip.frames.some(p => p.length !== 33)) return planted
+  const span = median(clip.frames.map(p => (p[27]!.y + p[28]!.y - p[11]!.y - p[12]!.y) * clip.height / 2))
+  if (span < 16) return planted
+  const sole = (k: number, s: number) => {
+    const p = clip.frames[k >> 1]!
+    return Math.max(p[29 + s]!.y, p[31 + s]!.y) * clip.height
+  }
+  for (const s of [0, 1]) {
+    const support = lift[1 - s]!, kick = lift[s]!
+    for (let i = 0; i < count;) {
+      if (kick[i]! < .82) { i++; continue }
+      const a = i++
+      while (kick[i]! >= .82) i++
+      const b = i, hold = support.slice(a, b)
+      if (b - a < .1 * fps || !hold.some(h => h > .075)) continue
+      const start = Math.max(0, a - Math.round(.95 * fps)), end = Math.min(count, b + Math.round(1.2 * fps))
+      const level = median(hold.map((_, k) => sole(k + a, 1 - s)))
+      const floor = median(support.slice(start, end).map((_, k) => sole(k + start, 1 - s)))
+      if (level <= 0 || level >= clip.height || Math.abs(level - floor) > .055 * span ||
+        median(hold.map((_, k) => sole(k + a, s))) > level - .17 * span ||
+        hold.some((h, k) => h > .32 || Math.abs(sole(k + a, 1 - s) - level) > .06 * span)) continue
+      for (let k = start; k < end; k++) {
+        const fade = ramp(Math.min(k - start, end - k) / (.2 * fps))
+        const grounded = ramp((.16 - Math.abs(sole(k, 1 - s) - level) / span) / .055)
+        if (fade * grounded > .95) planted[1 - s]![k] = 1
+        support[k]! *= 1 - fade * grounded
+      }
+      // Transfer weight before toe-off only when the passing foot is
+      // still observed near the floor. A visible lift takes precedence.
+      let t = a
+      while (t > start && kick[t]! > .02) t--
+      if (t <= start || Math.abs(sole(t, s) - level) >= .05 * span) continue
+      for (let k = t; k < Math.min(t + Math.round(.31 * fps), a); k++) {
+        const departure = ramp((level - sole(k, s) - .09 * span) / (.06 * span))
+        kick[k]! *= Math.max(departure, ramp((k - t - .16 * fps) / (.14 * fps)))
+      }
+    }
+  }
+  return planted
+}
+
+// A short gap between two different supports can be an interpolation
+// artifact. Bridge the handover, leaving flights and same-foot hops alone.
+export function bridgeSupport(lift: number[][], fps: number) {
+  const left = lift[0]!, right = lift[1]!
+  const low = (i: number) => Math.min(left[i]!, right[i]!)
+  const side = (i: number) => left[i]! < right[i]! ? 0 : 1
+  for (let i = 1; i < left.length;) {
+    if (low(i) < .006 || low(i - 1) >= .006) { i++; continue }
+    const a = i++
+    while (i < left.length && low(i) >= .006) i++
+    if (i === left.length || i - a > fps * .085 || side(a - 1) === side(i) ||
+      left.slice(a, i).some((_, offset) => low(a + offset) > .065)) continue
+    for (let k = Math.max(0, a - 3); k < Math.min(i + 3, left.length); k++) {
+      for (const track of lift) track[k]! *= ramp((track[k]! - .065) / .13)
+    }
+  }
+}
+
 function loadSupport(clip: TransferClip, rows: Vector3[][], rest: Vector3[], soles: ((p: Vector3[]) => number)[]) {
   const fps = 2 * clip.fps
   const lift = [0, 1].map(j => rows.map(p => Math.max(0, Math.min(p[29 + j]!.y, p[31 + j]!.y))))
+  const planted = preserveKickSupport(clip, lift)
+  bridgeSupport(lift, fps)
   const original = rows.map(p => p.map(v => v.clone()))
   const { depth, lock } = stance(clip, rows, rest, lift)
   const [dx, dy] = response(clip, rows)
@@ -449,6 +575,7 @@ function loadSupport(clip: TransferClip, rows: Vector3[][], rest: Vector3[], sol
       leg(p, original[i]!, rest, j)
     }
   }
+  return planted
 }
 
 // A monocular depth sign change during a turn can spin the knee around a
@@ -471,7 +598,7 @@ function stabilizeKnees(rows: Vector3[][], fps: number) {
       return guide.multiplyScalar(Math.cos(range)).addScaledVector(medial, Math.sin(range))
         .multiplyScalar(knee.length())
     })
-    const stable = fit(target, fps, 3.7)
+    const stable = fit(target, fps, 3.1)
     for (const [i, p] of rows.entries()) {
       const hip = p[j]!, axis = p[j + 4]!.clone().sub(hip).normalize()
       const knee = p[j + 2]!, along = knee.clone().sub(hip)
@@ -514,7 +641,10 @@ function clearance(p: Vector3[]) {
   }
   rotate(neck, upper, 35, [7, 8, 36, 37], .54)
   const corrected = p[37]!.clone().sub(p[36]!).normalize()
-  rotate(corrected, upper, 36, [7, 8, 37], .97)
+  const lateral = p[11]!.clone().sub(p[12]!).projectOnPlane(upper).normalize()
+  const ears = p[7]!.clone().sub(p[8]!).normalize()
+  const twist = ramp((Math.abs(ears.dot(upper)) - .48) / .16) * ramp((-corrected.dot(lateral.cross(upper)) - .58) / .1)
+  rotate(corrected, upper, 36, [7, 8, 37], .97 - .25 * twist)
   const spine = p[34]!.clone().sub(p[33]!).normalize()
   const thigh = (j: number) => p[j]!.clone().sub(p[j + 2]!).normalize()
   const a = thigh(23), b = thigh(24)
@@ -771,8 +901,12 @@ export function finishContacts(rows: Vector3[][], rest: Vector3[], clip: Transfe
       i = end - end % 2
     }
     const length = rest[j]!.distanceTo(rest[j - 2]!) + rest[j - 2]!.distanceTo(rest[j - 4]!)
-    for (const [i, d] of offset.entries()) {
-      if (d.lengthSq() < 1e-12) continue
+    // Blend the anchor correction inside its active interval. The transfer
+    // runs at 60 Hz and neither a planted nor a free foot should move early.
+    for (const [i, raw] of offset.entries()) {
+      if (raw.lengthSq() < 1e-12) continue
+      const d = raw.clone().multiplyScalar(.5)
+        .addScaledVector(offset[i - 1] ?? raw, .25).addScaledVector(offset[i + 1] ?? raw, .25)
       const p = rows[i]!, original = p.map(v => v.clone())
       const axis = p[j]!.clone().sub(p[j - 4]!)
       // Squared reach left before full extension is proportional to
@@ -798,6 +932,430 @@ export function finishContacts(rows: Vector3[][], rest: Vector3[], clip: Transfe
   }
 }
 
+// The other shoe can veto a whole-frame still vote during a pass. Use
+// one image endpoint bracketed by visible samples on either side.
+function singleStance(rows: Vector3[][], clip: TransferClip, j: number, offsets: Vector3[], other: Vector3[], common: Vector3[]) {
+  const { frames, width, height, fps } = clip
+  const m = Math.round(.2 * fps), n = 2 * m
+  if (!m || frames.length !== rows.length / 2 || frames.length < 3 * m + 1 || frames.some(p => p.length !== 33)) return
+  const span = median(frames.map(p => (p[27]!.y + p[28]!.y - p[11]!.y - p[12]!.y) * height / 2))
+  if (span <= 0) return
+  const lock = new Uint8Array(rows.length)
+  for (let i = n; i + 2 * n < rows.length; i += 2) {
+    const range = rows.slice(i, i + n + 1)
+    if (range.some(p => Math.max(p[j + 2]!.y, p[j + 4]!.y) > .046 ||
+      Math.min(p[j + 2]!.y, p[j + 4]!.y) > .026)) continue
+    const delta = (k: number) => rows[i + n]![k]!.clone().sub(rows[i]![k]!).setY(0)
+    const heel = delta(j + 2), toe = delta(j + 4)
+    if (heel.dot(toe) < .8 * heel.length() * toe.length() || Math.min(heel.length(), toe.length()) < .15) continue
+    const swing = 55 - j
+    const low = (p: Vector3[], k: number) => Math.min(p[k + 2]!.y, p[k + 4]!.y)
+    if (low(rows[i]!, swing) > .03 || !rows.slice(i + n, i + n * 2).some(p =>
+      low(p, swing) > .12 && low(p, j) < .012)) continue
+    const samples = frames.slice(i / 2 - m, i / 2 + 2 * m + 1)
+    const travel = (k: number) => {
+      const centre = (set: TransferPoint[][]) => new Vector3(
+        median(set.map(p => p[k]!.x)) * width, median(set.map(p => p[k]!.y)) * height, 0)
+      return centre(samples.slice(0, m)).distanceTo(centre(samples.slice(-m))) / span
+    }
+    if (travel(55 - j) < .22) continue
+    const point = travel(j + 2) < travel(j + 4) ? j + 2 : j + 4
+    if (travel(point) > .045) continue
+    const x = median(samples.map(p => p[point]!.x)), y = median(samples.map(p => p[point]!.y))
+    if (x <= 0 || x >= 1 || y <= 0 || y >= 1) continue
+    const close = samples.filter(p => Math.hypot((p[point]!.x - x) * width, (p[point]!.y - y) * height) < .045 * span)
+    if (close.length < samples.length * .70) continue
+    lock.fill(point, i, i + n + 1)
+  }
+  if (!lock.some(Boolean)) return
+  const carry = rows.map(() => new Vector3())
+  for (let i = 0; i < rows.length;) {
+    if (!lock[i]) { i++; continue }
+    const a = i++, point = lock[a]!
+    while (lock[i]) i++
+    const b = i - 1
+    // Hold from the last stable sample through the pass. Ease out on
+    // lift, with a time limit in case the support is lost to occlusion.
+    const start = a - n
+    if (rows[start]![point]!.y > .04) continue
+    let end = b
+    // During a deliberate grounded glide both endpoints travel together
+    // in the source image. Freeze the correction before the step begins.
+    const gliding = (t: number, length: number) => {
+      const from = frames[t]!, to = frames[Math.min(t + length, frames.length - 1)]!
+      const delta = (k: number) => new Vector3(
+        (to[k]!.x - from[k]!.x) * width, (to[k]!.y - from[k]!.y) * height, 0)
+      const heel = delta(j + 2), toe = delta(j + 4)
+      return Math.min(heel.length(), toe.length()) > .07 * span && heel.dot(toe) > .8 * heel.length() * toe.length()
+    }
+    while (end < b + n * 5 && rows[end + 1] && rows[end + 1]![point]!.y < .05) {
+      const t = end >> 1
+      if (t + 1 < frames.length && gliding(t, m) && gliding(t + 1, m)) break
+      // A slow slide needs a longer baseline. Limit that look-ahead
+      // to a continuous plant so it cannot anticipate a lifted step.
+      if (t + n < frames.length && gliding(t, n) && gliding(t + 1, n) &&
+        rows.slice(end, end + 2 * n + 1).every(p => Math.max(p[j + 2]!.y, p[j + 4]!.y) < .046)) break
+      end++
+    }
+    const at = (k: number) => rows[k]![point]!.clone().add(offsets[k]!)
+    const anchor = at(start)
+    const tail = at(end)
+    for (let k = start + 1; k < Math.min(rows.length, end + n * 2); k++) {
+      const d = anchor.clone().sub(k > end ? tail : at(k)).setY(0).clampLength(0, .76)
+      d.multiplyScalar(ramp((k - start) / (n * .6)) * ramp((end + 2 * n - k) / (2 * n)))
+      offsets[k]!.add(d)
+      const distance = rows[k]![27]!.distanceTo(rows[k]![28]!)
+      // In a wide stride the ankles can part before the thighs clear each other.
+      const knees = rows[k]![25]!.distanceTo(rows[k]![26]!)
+      carry[k]!.z = d.z * Math.max(ramp((1.1 - distance) / .6), .28 * ramp((.90 - knees) / .35))
+    }
+  }
+  // During a crossing let the passing ankle share depth correction.
+  // Split it between root translation and IK to protect knee flexion.
+  for (const [k, d] of fit(carry, 2 * fps, 3.2).entries()) {
+    other[k]!.addScaledVector(d, .48)
+    common[k]!.addScaledVector(d, .34)
+    offsets[k]!.addScaledVector(d, -.34)
+  }
+}
+
+// Residual shoe drift after contact repair. Pool overlapping 0.2 s
+// windows only when the image patch is still and both ends drift
+// together. A short run of smaller errors can share the same stance.
+export function settleSupport(rows: Vector3[][], rest: Vector3[], clip: TransferClip, planted?: Uint8Array[]) {
+  const still = clip.stillFeet
+  if (!still?.length) return
+  const n = 2 * Math.round(.20 * clip.fps)
+  const shifts = [27, 28].map(j => {
+    const down = rows.map(p => Math.min(p[j + 2]!.y, p[j + 4]!.y) < .01 && Math.abs(p[j + 2]!.y - p[j + 4]!.y) < .046)
+    const lock = new Uint8Array(rows.length) // 1 = quiet, 2 = visible slip
+    const travel = (k: number, i: number, t: number) => rows[t]![k]!.clone().sub(rows[i]![k]!).setY(0)
+    for (let i = 0; i + n < rows.length; i++) {
+      if (!down.slice(i, i + n + 1).every(Boolean)) continue
+      const votes = still.slice(i >> 1, ((i + n) >> 1) + 1)
+      if (votes.filter(Boolean).length < .7 * votes.length) continue
+      const a = travel(j + 2, i, i + n), b = travel(j + 4, i, i + n)
+      const slip = Math.min(a.length(), b.length())
+      if (a.dot(b) <= 0 || slip > (planted?.[j - 27]?.[i] ? .18 : .13)) continue
+      lock.fill(1, i, i + n + 1)
+      if (slip > .022) lock[i] = 2
+    }
+    const offsets = rows.map(() => new Vector3())
+    for (let i = 0; i < rows.length;) {
+      if (!lock[i]) { i++; continue }
+      const start = i++
+      while (lock[i]) i++
+      if (!lock.slice(start, i).includes(2)) continue
+      // Follow the lower, slower end of the sole through a heel-toe roll.
+      // Centre the accumulated drift to share the adjustment across the hold.
+      for (let k = start + 1; k < i; k++) {
+        const a = Math.max(start, k - n), b = Math.min(i - 1, k + n)
+        const heel = travel(j + 2, a, b), toe = travel(j + 4, a, b)
+        const rise = rows[k]![j + 2]!.y - rows[k]![j + 4]!.y
+        const tip = heel.length() + 3 * rise < toe.length() ? j + 2 : j + 4
+        offsets[k]!.copy(offsets[k - 1]!).sub(travel(tip, k - 1, k))
+      }
+      const mean = new Vector3()
+      for (let k = start; k < i; k++) mean.add(offsets[k]!)
+      mean.divideScalar(i - start)
+      for (let k = start; k < i; k++) offsets[k]!.sub(mean).clampLength(0, planted?.[j - 27]?.[k] ? .16 : .10)
+      for (let k = 1; k < n; k++) {
+        const w = ramp(1 - k / n)
+        if (!lock[start - k]) offsets[start - k]?.addScaledVector(offsets[start]!, w)
+        if (!lock[i - 1 + k]) offsets[i - 1 + k]?.addScaledVector(offsets[i - 1]!, w)
+      }
+    }
+    return offsets
+  })
+  const common = rows.map(() => new Vector3())
+  for (const s of [0, 1]) singleStance(rows, clip, 27 + s, shifts[s]!, shifts[1 - s]!, common)
+  for (const [i, d] of common.entries()) if (d.lengthSq() > 0) for (const v of rows[i]!) v.add(d)
+  for (const s of [0, 1]) shifts[s] = fit(shifts[s]!, 2 * clip.fps, 5)
+  // Close to full extension, let the pelvis follow the support shift.
+  // Both feet keep their height; the upper body moves as one rigid unit.
+  const length = rest[27]!.distanceTo(rest[25]!) + rest[25]!.distanceTo(rest[23]!)
+  const roots = fit(rows.map((p, i) => {
+    const root = new Vector3()
+    let total = 0
+    for (const [s, track] of shifts.entries()) {
+      const reach = p[23 + s]!.distanceTo(p[27 + s]!)
+      const w = ramp((reach / length - .94) / .05)
+      root.addScaledVector(track[i]!, w)
+      total += w
+    }
+    return root.divideScalar(Math.max(1, total))
+  }), 2 * clip.fps, 4)
+  for (const [i, p] of rows.entries()) {
+    const root = roots[i]!, moves = shifts.map(v => v[i]!)
+    if (Math.max(root.lengthSq(), ...moves.map(v => v.lengthSq())) < 1e-12) continue
+    const original = p.map(v => v.clone())
+    for (let k = 0; k < p.length; k++) if (k < 25 || k > 32) p[k]!.add(root)
+    for (const [s, shift] of moves.entries()) {
+      const j = 27 + s
+      shift.sub(root)
+      const axis = original[j]!.clone().sub(original[j - 4]!)
+      const reserve = Math.max(0, length ** 2 - axis.lengthSq())
+      const correction = axis.clone().add(shift).setY(0)
+      const diff = correction.lengthSq() - axis.setY(0).lengthSq()
+      // Fade the radial part smoothly inside the remaining leg reach.
+      const bound = .7 * reserve
+      const blend = bound / Math.hypot(bound + .015, diff)
+      correction.setLength(Math.sqrt(axis.lengthSq() + diff * blend))
+      correction.sub(axis).add(root)
+      for (const k of [j, j + 2, j + 4]) p[k]!.add(correction)
+      leg(p, original, rest, j - 4)
+    }
+  }
+}
+
+// A final time filter can close a narrow clearance again. Ease the arm
+// away from the sleeve, ribs or waist without translating the shoulder.
+function protectArms(rows: Vector3[][], fps: number) {
+  for (const s of [0, 1]) {
+    const shoulder = 11 + s, elbow = 13 + s, wrist = 15 + s
+    const axes = rows.map(p => {
+      const up = p[35]!.clone().sub(p[34]!).normalize()
+      const side = p[shoulder]!.clone().sub(p[12 - s]!).projectOnPlane(up).normalize()
+      const front = side.clone().cross(up).multiplyScalar(s ? -1 : 1)
+      const arm = p[elbow]!.clone().sub(p[shoulder]!).normalize()
+      const fold = arm.angleTo(p[wrist]!.clone().sub(p[elbow]!))
+      const palm = p[wrist + 2]!.clone().sub(p[34]!.clone().lerp(p[33]!, .5))
+      const high = p[shoulder]!.clone().sub(p[35]!).dot(up)
+      const raised = ramp((arm.dot(up) - .97) / .02) * ramp((high - .009) / .002)
+      const lift = ramp((arm.dot(up) - .993) / .005) * ramp((.06 - arm.dot(side)) / .06)
+      const close = Math.max(0, fold - 2.42) * ramp((-arm.dot(front) - .18) / .12) * ramp(-arm.dot(up) / .18) *
+        ramp(p[wrist]!.clone().sub(p[shoulder]!).dot(front) / .14)
+      const near = Math.max(0, .44 - palm.length()) * ramp(palm.dot(side) / .25)
+      return { side, front, lift, close, near, raised }
+    })
+    const lift = smooth(axes.map(a => a.lift), fps * .04)
+    const raised = smooth(axes.map(a => a.raised), fps * .09)
+    const close = smooth(axes.map(a => a.close), fps * .04)
+    const near = smooth(axes.map(a => a.near), fps * .065)
+    for (const [i, p] of rows.entries()) {
+      if (!lift[i] && !raised[i] && !close[i] && !near[i]) continue
+      const { side, front } = axes[i]!
+      const move = (j: number, dir: Vector3, amount: number) => {
+        const origin = p[j - 2]!, bone = p[j]!.clone().sub(origin)
+        const length = bone.length()
+        const shift = bone.addScaledVector(dir, amount).setLength(length).add(origin).sub(p[j]!)
+        for (let k = j; k <= wrist + 2; k += 2) p[k]!.add(shift)
+      }
+      const pass = Math.tanh(150 * near[i]!)
+      if (lift[i] || raised[i]) move(elbow, side, .044 * lift[i]! + .16 * raised[i]!)
+      if (raised[i]) move(wrist, side, -.16 * raised[i]!)
+      if (close[i]) move(wrist, front, .48 * close[i]!)
+      if (pass) {
+        move(wrist, side, .10 * pass)
+        move(wrist + 2, side, .10 * pass)
+      }
+    }
+  }
+}
+
+// Ankle and knee clearances alone miss intersecting calves. Only correct a
+// sustained cross with both feet low AND an actual mid-shin depth reversal.
+function protectCrossing(rows: Vector3[][], rest: Vector3[], fps: number) {
+  const gap = rows.map(p => p[25]!.clone().lerp(p[27]!, .5).sub(p[26]!.clone().lerp(p[28]!, .5)))
+  const facing = rows.map(p => Math.sign(p[23]!.x - p[24]!.x))
+  const crossed = (i: number) => facing[i]! * (rows[i]![28]!.x - rows[i]![27]!.x) > 0
+  const axis = new Vector3(0, 1, 0)
+  for (let i = 0; i < rows.length;) {
+    if (!crossed(i)) { i++; continue }
+    const start = i++
+    while (i < rows.length && facing[i] === facing[start] && crossed(i)) i++
+    if (i - start < .4 * fps) continue
+    const segment = gap.slice(start, i)
+    const entry = median(segment.slice(0, Math.ceil(.20 * fps)).map(v => v.z))
+    const sign = Math.sign(entry)
+    if (Math.abs(entry) < .18 || !segment.some(v => v.z * sign < -.12) ||
+        !segment.some(v => v.length() < .12)) continue
+    const end = Math.min(rows.length, i + Math.ceil(.5 * fps))
+    const weights = smooth(rows.slice(start, end).map((p, index) => {
+      const hips = sign * (p[23]!.z - p[24]!.z)
+      const low = Math.max(Math.min(p[29]!.y, p[31]!.y), Math.min(p[30]!.y, p[32]!.y))
+      return ramp((.35 - hips) / .4) * ramp((.34 - low) / .14) *
+        ramp(index / (.2 * fps)) * ramp((i - start + fps * .22 - index) / (fps * .21))
+    }), .07 * fps)
+    for (const [index, w] of weights.entries()) {
+      if (!w) continue
+      const p = rows[start + index]!, original = p.map(v => v.clone())
+      const h = p[33]!, across = p[23]!.clone().sub(p[24]!)
+      const yaw = w * (Math.atan2(across.z, Math.abs(across.x)) - sign * .34) * facing[start]!
+      // Keep shoulders and pelvis together. Never stretch a leg to clear
+      // the other foot or change the foot's observed height.
+      for (const [j, v] of p.entries()) if (j < 25 || j > 33) v.sub(h).applyAxisAngle(axis, yaw).add(h)
+      for (const j of [23, 24]) {
+        const hip = p[j]!, a = p[j + 4]!
+        const length = rest[j]!.distanceTo(rest[j + 2]!) + rest[j + 2]!.distanceTo(rest[j + 4]!)
+        const dir = sign * (j === 23 ? 1 : -1)
+        const span = Math.sqrt(Math.max(0, length ** 2 - (hip.y - a.y) ** 2))
+        const x = Math.max(-span, Math.min(span, a.x - hip.x))
+        const reach = Math.sqrt(Math.max(0, span ** 2 - x ** 2))
+        const z = a.z + w * (h.z + dir * .50 - a.z)
+        const shift = new Vector3(x + hip.x - a.x, 0, Math.max(-reach, Math.min(reach, z - hip.z)) + hip.z - a.z)
+        for (const b of [j + 4, j + 6, j + 8]) p[b]!.add(shift)
+        leg(p, original, rest, j)
+      }
+    }
+  }
+}
+
+// A wrist disappearing behind the ribs can reappear on the wrong side.
+// Spread only deep contacts across neighbouring poses, in the rotating chest
+// frame. Separate crossed arms vertically instead of opening both elbows.
+export function sweepArms(rows: Vector3[][], fps: number) {
+  const axes = rows.map(p => {
+    const up = p[35]!.clone().sub(p[34]!).normalize()
+    const side = p[11]!.clone().sub(p[12]!).projectOnPlane(up).normalize()
+    return { up, side, front: side.clone().cross(up) }
+  })
+  const envelope = (seconds: number, risk: number[]) => {
+    const span = Math.ceil(fps * seconds)
+    const weights = new Float64Array(rows.length)
+    for (const [i, value] of risk.entries()) {
+      if (value <= 0) continue
+      for (let k = Math.max(0, i - span); k <= Math.min(rows.length - 1, i + span); k++) {
+        const falloff = .5 + .5 * Math.cos(Math.PI * (i - k) / span)
+        weights[k] = Math.max(weights[k]!, unit(value) * falloff)
+      }
+    }
+    return weights
+  }
+  const crosses = [0, 1].map(s => envelope(.44, rows.map(p =>
+    (.19 - p[13 + s]!.distanceTo(p[16 - s]!)) / .08)))
+  for (const s of [0, 1]) {
+    const chest = envelope(.2, rows.map((p, i) => {
+      const up = axes[i]!.up
+      const d = p[15 + s]!.clone().sub(p[35]!)
+      const height = d.dot(up)
+      return height < .04 && height > -1.2 ? (.32 - d.projectOnPlane(up).length()) / .12 : 0
+    }))
+    const under = crosses[s]!, above = crosses[1 - s]!
+
+    // One visible raised wrist can be assigned to both hands during a turn.
+    // Only bridge the arm which just crossed the rib cage in depth.
+    if (!chest.some(Boolean) && !under.some(Boolean) && !above.some(Boolean)) continue
+    const pass: number[] = rows.map(() => 0)
+    const bridge: number[] = rows.map(() => 0)
+    for (let i = 1; i < rows.length; i++) {
+      if (chest[i]! < .75 || chest[i]! < chest[i - 1]! || chest[i]! <= (chest[i + 1] ?? 0)) continue
+      const joint = 15 + s
+      let first = -1, last = -1
+      for (let k = i; k <= Math.min(rows.length - 1, i + Math.round(fps * .36)); k++) {
+        const p = rows[k]!, w = p[joint]!, other = p[31 - joint]!
+        if (w.y > p[35]!.y + .25 && other.y > p[35]!.y + .25 && Math.hypot(w.x - other.x, w.y - other.y) < .24 && other.z - w.z > 1) {
+          if (first < 0) first = k
+          last = k
+        } else if (first >= 0) break
+      }
+      if (first < 0 || last - first < fps * .06) continue
+      const a = i - Math.round(fps * .13), b = last + Math.round(fps * .27)
+      if (a < 0 || b >= rows.length) continue
+      if ([a, b].some(k => rows[k]![joint]!.y >= rows[k]![35]!.y)) continue
+      const local = (k: number, j: number) => {
+        const d = rows[k]![j]!.clone().sub(rows[k]![j - 2]!)
+        const { side, up, front } = axes[k]!
+        return new Vector3(d.dot(side), d.dot(up), d.dot(front))
+      }
+      pass[i + Math.round(fps / 60)] = 1
+      for (let k = a; k < b; k++) {
+        chest[k] = 0
+        bridge[k] = 1
+        const { side, up, front } = axes[k]!
+        const t = MathUtils.smoothstep(k, a, b)
+        const p = rows[k]!
+        for (const j of [joint - 2, joint, joint + 2]) {
+          const dir = local(a, j).normalize()
+          const turn = new Quaternion().setFromUnitVectors(dir, local(b, j).normalize())
+          dir.applyQuaternion(new Quaternion().slerp(turn, t))
+          const mid = j === joint - 2 ? new Vector3(s ? -.35 : .35, -1, -.3) : new Vector3(s ? .37 : -.37, -.35, .82)
+          dir.lerp(mid, Math.sin(t * Math.PI) * .9)
+          const aim = side.clone().multiplyScalar(dir.x).addScaledVector(up, dir.y).addScaledVector(front, dir.z)
+          const bone = p[j]!.clone().sub(p[j - 2]!)
+          const d = bone.clone().lerp(aim.setLength(bone.length()), MathUtils.smoothstep(b - k, 0, fps * .15)).setLength(bone.length()).sub(bone)
+          for (let m = j; m <= joint + 2; m += 2) p[m]!.add(d)
+        }
+      }
+    }
+    const tuck = envelope(.2, pass)
+    const hidden = envelope(.12, bridge)
+
+    // Local elbow, wrist and palm offsets. Clear the ribs, separate the two
+    // arms, then guide the obscured hand back past the waist. Preserve length.
+    const over = [[-.38, .43, .55], [-.19, -.2, .72]] as const
+    const below = [[.01, -.65, .5], [-.86, -.31, -.4]] as const
+    const returning = [[.28, -1.08, .28], [.43, .62, -.54]] as const
+    const outward = [[.85, .65, .26], [.44, -1, -.2], [-.15, -.26, .24]] as const
+    for (const [part, offset] of outward.entries()) {
+      const joint = 13 + s + part * 2
+      const change = rows.map((p, i) => {
+        if (!chest[i] && !under[i] && !above[i] && !tuck[i]) return new Vector3()
+        const { side, up, front } = axes[i]!
+        const dir = p[joint]!.clone().sub(p[joint - 2]!)
+        const aim = new Vector3()
+        const add = (v: readonly number[], weight: number) => {
+          aim.addScaledVector(side, (s ? -1 : 1) * v[0]! * weight)
+            .addScaledVector(up, v[1]! * weight).addScaledVector(front, v[2]! * weight)
+        }
+        add(offset, chest[i]!)
+        if (part < 2) {
+          add(over[part]!, above[i]!)
+          add(below[part]!, under[i]!)
+          add(returning[part]!, tuck[i]!)
+        }
+        return aim.add(dir).setLength(dir.length()).sub(dir)
+      })
+      const [dx, dy, dz] = [0, 1, 2].map(k => smooth(change.map(v => v.getComponent(k)), fps * .04))
+      const filtered = hidden.some(Boolean) ? [dx!, dy!, dz!].map((d, c) =>
+        smooth(rows.map((p, i) => p[joint]!.getComponent(c) - p[joint - 2]!.getComponent(c) + d[i]!), fps * .035)) : []
+      for (const [i, p] of rows.entries()) {
+        const d = new Vector3(dx![i], dy![i], dz![i])
+        if (!d.lengthSq() && !hidden[i]) continue
+        const bone = p[joint]!.clone().sub(p[joint - 2]!)
+        d.add(bone)
+        if (hidden[i]) d.lerp(new Vector3(filtered[0]![i], filtered[1]![i], filtered[2]![i]), hidden[i]!)
+        const shift = d.setLength(bone.length()).sub(bone)
+        for (let k = joint; k <= 17 + s; k += 2) p[k]!.add(shift)
+      }
+    }
+  }
+}
+
+// A high arabesque can lose the instep when ankle depth is ambiguous.
+// Follow a sustained shin-to-toe line in the image, never a planted foot.
+export function pointRaisedFeet(rows: Vector3[][], rest: Vector3[], clip: TransferClip) {
+  const { frames, width, height, fps } = clip
+  if (rows.length !== frames.length * 2 || frames.some(p => p.length !== 33)) return
+  for (const j of [27, 28]) {
+    const evidence = frames.map((p, i) => {
+      const axis = (k: number) => new Vector3((p[k]!.x - p[j]!.x) * width, (p[j]!.y - p[k]!.y) * height, 0).normalize()
+      const toe = axis(j + 4), leg = axis(j - 2).negate()
+      const pose = rows[2 * i]!
+      const lower = pose[j]!.clone().sub(pose[j - 2]!).normalize()
+      const forward = pose[j + 4]!.clone().sub(pose[j]!).normalize()
+      return pose[j + 4]!.y > .6 && toe.y < 0 && toe.x * lower.x > .12 &&
+        leg.dot(toe) > .8 && lower.dot(forward) < .5 ? 1 : 0
+    })
+    const curve = smooth(evidence, fps * .12)
+    for (const [i, p] of rows.entries()) {
+      const k = i >> 1
+      const w = i % 2 ? (curve[k]! + (curve[k + 1] ?? 0)) / 2 : curve[k]!
+      const blend = ramp((p[j + 4]!.y - .14) / .68) * Math.max(0, (w - .18) / .82)
+      if (!blend) continue
+      const shin = p[j]!.clone().sub(p[j - 2]!).normalize()
+      const foot = p[j + 4]!.clone().sub(p[j]!).normalize()
+      // Interpolate the shoe heading separately to avoid a half-turn
+      // as the toes pass through vertical.
+      const yaw = Math.atan2(foot.x, foot.z)
+      const delta = Math.atan2(shin.x, foot.z * .3) - yaw
+      const heading = yaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * blend
+      const pitch = MathUtils.lerp(Math.asin(MathUtils.clamp(foot.y, -1, 1)), Math.atan2(shin.y - .08, Math.abs(shin.x)), blend)
+      placeFoot(p, rest, j, new Vector3().setFromSphericalCoords(1, Math.PI / 2 - pitch, heading))
+    }
+  }
+}
+
 export function solveDynamics(clip: TransferClip, rest: Vector3[], geometry: BufferGeometry) {
   clip = legObservations(clip)
   const { take } = prepareTransfer(clip, { rest, neutral: true })
@@ -808,11 +1366,13 @@ export function solveDynamics(clip: TransferClip, rest: Vector3[], geometry: Buf
   stabilizeShoulders(take, rest)
   alignClasp(clip, rest, take, tilt)
   const rows = settleJoints(halfFrames(take, rest), rest, 2 * clip.fps)
-  loadSupport(clip, rows, rest, soles)
+  const planted = loadSupport(clip, rows, rest, soles)
   stabilizeKnees(rows, 2 * clip.fps)
   rows.forEach(clearance)
   untangle(rows, rest, 2 * clip.fps)
   const filtered = settleJoints(rows, rest, 2 * clip.fps, true)
+  protectArms(filtered, 2 * clip.fps)
+  sweepArms(filtered, 2 * clip.fps)
   for (const p of filtered) {
     for (const j of [27, 28]) placeFoot(p, rest, j, p[j + 4]!.clone().sub(p[j]!))
     for (const j of [15, 16]) {
@@ -821,9 +1381,14 @@ export function solveDynamics(clip: TransferClip, rest: Vector3[], geometry: Buf
     }
     const bottom = (q: Vector3[]) => Math.min(soles[0]!(q), soles[1]!(q))
     const height = bottom(p)
-    const offset = height * (ramp(height / .025) - 1)
+    // Clamp penetration exactly and release the support continuously as
+    // the shoe lifts, without a hard transition at the contact threshold.
+    const offset = -height / (1 + (Math.max(0, height) / .014) ** 2)
     for (const v of p) v.y += offset
   }
   finishContacts(filtered, rest, clip)
+  settleSupport(filtered, rest, clip, planted)
+  protectCrossing(filtered, rest, 2 * clip.fps)
+  pointRaisedFeet(filtered, rest, clip)
   return filtered
 }
